@@ -112,7 +112,7 @@ SYMBOL_MARGIN_OVERRIDE = {
 #  - 손절만 걸고 익절은 직접 (본절·절반 익절·단계 손절도 안 함)
 #  - 숏2·롱2 한도와 따로 BTC 1개
 SOURCE_FIXED: dict = {
-    "BTC 클러스터": {"margin": 300.0, "leverage": 10, "sl_px": 0.005, "tp_px": None},
+    "BTC 클러스터": {"margin": 300.0, "leverage": 10, "sl_px": 0.01, "tp_px": None},   # 손절 가격 1%
 }
 BTC_CLUSTER_SOURCE = "BTC 클러스터"
 
