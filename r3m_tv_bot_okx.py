@@ -107,6 +107,15 @@ SYMBOL_MARGIN_OVERRIDE = {
     # "BTC-USDT-SWAP": 200.0,
 }
 
+# BTC 클러스터 전용 진입 (BTC는 이 신호로만 봇이 들어감)
+#  - zetro 클러스터: 저항 닿음 → 숏, 지지 닿음 → 롱 / 5분봉·15분봉
+#  - 손절만 걸고 익절은 직접 (본절·절반 익절·단계 손절도 안 함)
+#  - 숏2·롱2 한도와 따로 BTC 1개
+SOURCE_FIXED: dict = {
+    "BTC 클러스터": {"margin": 300.0, "leverage": 10, "sl_px": 0.005, "tp_px": None},
+}
+BTC_CLUSTER_SOURCE = "BTC 클러스터"
+
 MAX_STACK_POSITIONS = 1   # 같은 종목에 이미 포지션이 있으면 추가 진입 안 함
 MAX_BOT_POSITIONS = 4     # 봇 포지션 동시 최대 개수 (숏 2 + 롱 2, 수동 제외) — 잔고 500 기준
 MAX_SAME_SIDE = 2         # 같은 방향(숏끼리·롱끼리) 동시 최대 개수 — 장이 한쪽으로 쏠릴 때 한꺼번에 손절 방지
@@ -308,21 +317,13 @@ ZETRO_SIGNAL_RULES = {
         "max_age_sec": ZETRO_MAX_SIGNAL_AGE_SEC,
         "leverage": LEVERAGE,
     },
-    "클러스터 저항": {
+    "BTC 클러스터": {
         "type": "cluster_touch",
-        "kinds": {"res"},
-        "symbols": None,
-        "tfs": {"5m"},
-        "max_age_sec": ZETRO_MAX_SIGNAL_AGE_SEC,
-        "leverage": LEVERAGE,
-    },
-    "클러스터 지지": {
-        "type": "cluster_touch",
-        "kinds": {"sup"},
-        "symbols": None,
-        "tfs": {"5m"},
-        "max_age_sec": ZETRO_MAX_SIGNAL_AGE_SEC,
-        "leverage": LEVERAGE,
+        "kinds": {"res", "sup"},    # res = 저항 닿음 → 숏 / sup = 지지 닿음 → 롱
+        "symbols": {"BTCUSDT"},     # BTC만
+        "tfs": {"5m", "15m"},       # 5분봉·15분봉
+        "max_age_sec": 180,
+        "api_entry": True,
     },
 }
 
@@ -1132,7 +1133,8 @@ def positions_snapshot() -> dict:
     # 익절가·손절가: OKX에 걸린 주문 기준 (봇·수동 모두). 봇은 기억한 익절가를 우선
     for it, p in zip(items, raw):
         okx_tp, okx_sl = _tpsl_of(p.get("instId", ""), it["side"])
-        bot_tp = (st_pos.get(p.get("instId")) or [{}])[0].get("tp_px") if it["bot"] else None
+        e0 = (st_pos.get(p.get("instId")) or [{}])[0]
+        bot_tp = e0.get("tp_px") if it["bot"] and not e0.get("no_tp") else None
         it["tp"] = bot_tp or okx_tp
         it["sl"] = okx_sl
         if it["avg"] and it["mark"]:
@@ -1593,7 +1595,7 @@ class OkxExecutor:
             log.info("레버리지 설정 스킵/실패(무시): %s", e)
 
     def open_position(self, inst_id: str, side: str, notional_usdt: float, ref_price: float,
-                      leverage: int, tp_margin_pct: float, sl_margin_pct: float) -> Optional[float]:
+                      leverage: int, tp_margin_pct: Optional[float], sl_margin_pct: float) -> Optional[float]:
         order_side = "sell" if side == "S" else "buy"
         label = "SHORT" if side == "S" else "LONG"
 
@@ -1602,14 +1604,18 @@ class OkxExecutor:
             log.error("계산된 수량이 0 이하입니다: %s", inst_id)
             return None
 
-        tp_price_pct = tp_margin_pct / leverage
+        tp_price_pct = (tp_margin_pct / leverage) if tp_margin_pct else None   # None = 익절 주문 없음 (직접 익절)
         sl_price_pct = sl_margin_pct / leverage
         if side == "S":
-            tp_price = ref_price * (1 - tp_price_pct)
+            tp_price = ref_price * (1 - tp_price_pct) if tp_price_pct else None
             sl_price = ref_price * (1 + sl_price_pct)
         else:
-            tp_price = ref_price * (1 + tp_price_pct)
+            tp_price = ref_price * (1 + tp_price_pct) if tp_price_pct else None
             sl_price = ref_price * (1 - sl_price_pct)
+        algo = {"attachAlgoClOrdId": bot_algo_id(),
+                "slTriggerPx": self.round_px(inst_id, sl_price), "slOrdPx": "-1"}
+        if tp_price:
+            algo.update({"tpTriggerPx": self.round_px(inst_id, tp_price), "tpOrdPx": "-1"})
 
         self.set_leverage(inst_id, leverage)
 
@@ -1619,16 +1625,11 @@ class OkxExecutor:
             "side": order_side,
             "ordType": "market",
             "sz": str(qty),
-            "attachAlgoOrds": [{
-                "attachAlgoClOrdId": bot_algo_id(),
-                "tpTriggerPx": str(round(tp_price, 6)),
-                "tpOrdPx": "-1",
-                "slTriggerPx": str(round(sl_price, 6)),
-                "slOrdPx": "-1",
-            }],
+            "attachAlgoOrds": [algo],
         }
         data = self._request("POST", "/api/v5/trade/order", body=body)
-        log.info("%s OPEN 주문 전송: %s qty=%s TP=%.6f SL=%.6f -> %s", label, inst_id, qty, tp_price, sl_price, data)
+        log.info("%s OPEN 주문 전송: %s qty=%s TP=%s SL=%.6f -> %s", label, inst_id, qty,
+                 f"{tp_price:.6f}" if tp_price else "없음(직접 익절)", sl_price, data)
         return qty
 
     def get_account_summary(self) -> dict:
@@ -1813,7 +1814,10 @@ def sync_positions_from_exchange() -> None:
                 "partial_done": prev.get("partial_done", False),
                 "step_done": prev.get("step_done", False),
                 # 봇이 진입한 기록(tp_px)이 없으면 수동 포지션으로 보고 성적·손절 횟수에서 제외
-                "manual": (not prev.get("tp_px")) or inst_id in BOT_EXCLUDE_SYMBOLS,
+                "manual": (not prev.get("tp_px")) or (inst_id in BOT_EXCLUDE_SYMBOLS
+                                                       and prev.get("source") not in SOURCE_FIXED),
+                **{k: prev[k] for k in ("no_tp", "margin", "leverage", "tp_pct_px", "sl_pct_px", "time_stopped")
+                   if k in prev},
             }]
         _state["positions"] = new_positions
         save_state(_state)
@@ -1988,8 +1992,9 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
     if NON_CRYPTO_BLOCK and is_non_crypto(inst_id):
         log.info("%s 은 코인이 아닌 종목(주식·ETF 등)이라 봇 진입 안 함", inst_id)
         return
-    if inst_id in BOT_EXCLUDE_SYMBOLS:
-        log.info("%s 은 수동 전용 종목이라 봇 진입 안 함", inst_id)
+    fixed = SOURCE_FIXED.get(source)
+    if inst_id in BOT_EXCLUDE_SYMBOLS and not (fixed and inst_id == "BTC-USDT-SWAP"):
+        log.info("%s 은 수동 전용 종목이라 봇 진입 안 함 (BTC는 클러스터 신호만)", inst_id)
         return
     if paused_until():
         log.info("%s %s 신호 스킵 — %s(한국시간)까지 진입 멈춤", source, inst_id, PAUSE_UNTIL_KST)
@@ -2033,7 +2038,10 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
         # 봇 포지션 개수 제한 (전체 / 같은 방향)
         bot_open = [x for i, ents in _state.get("positions", {}).items() if i != inst_id
                     for x in (ents or [])[:1]
-                    if not x.get("manual") and (x.get("tp_px") or x.get("pending"))]
+                    if not x.get("manual") and (x.get("tp_px") or x.get("pending"))
+                    and x.get("source") != BTC_CLUSTER_SOURCE]   # BTC 클러스터는 따로
+        if fixed:
+            bot_open = []   # BTC 클러스터는 숏2·롱2 한도와 별개 (BTC 1개만)
         if MAX_BOT_POSITIONS and len(bot_open) >= MAX_BOT_POSITIONS:
             log.info("%s 봇 포지션 %d개로 최대(%d개)라 진입 스킵", inst_id, len(bot_open), MAX_BOT_POSITIONS)
             notify_skip(inst_id, source, side, f"봇 포지션 {len(bot_open)}개로 꽉 참 (최대 {MAX_BOT_POSITIONS}개, 수동 제외)")
@@ -2044,6 +2052,7 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
                      "숏" if side == "S" else "롱", same, MAX_SAME_SIDE)
             names = ", ".join(i.replace("-USDT-SWAP", "") for i, ents in _state.get("positions", {}).items()
                               if i != inst_id and ents and not ents[0].get("manual")
+                              and ents[0].get("source") != BTC_CLUSTER_SOURCE
                               and (ents[0].get("tp_px") or ents[0].get("pending")) and ents[0].get("side") == side)
             notify_skip(inst_id, source, side,
                         f"봇 {'숏' if side == 'S' else '롱'} {same}개로 꽉 참 (최대 {MAX_SAME_SIDE}개, 수동 제외)\n"
@@ -2078,15 +2087,21 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
 
     # 방향별 배율 적용 (가격 기준 익절·손절 거리는 그대로 유지)
     forced = LONG_LEVERAGE if side == "L" else SHORT_LEVERAGE
+    if fixed:
+        forced = None
+        leverage = int(fixed["leverage"])
+        margin = fixed["margin"]
+        sl_pct = fixed["sl_px"] * leverage
+        tp_pct = (fixed["tp_px"] * leverage) if fixed.get("tp_px") else None
     if forced and forced != leverage:
         tp_pct = tp_pct * forced / leverage
         sl_pct = sl_pct * forced / leverage
         leverage = forced
     base_margin = margin if margin else MARGIN_USDT
-    am = auto_margin()
+    am = None if fixed else auto_margin()
     if am:
         base_margin = am
-    if side == "L" and source in LONG_MARGIN_OVERRIDE:
+    if side == "L" and source in LONG_MARGIN_OVERRIDE and not fixed:
         base_margin = LONG_MARGIN_OVERRIDE[source]
     notional = SYMBOL_MARGIN_OVERRIDE.get(inst_id, base_margin) * leverage
     try:
@@ -2112,16 +2127,22 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
     with _state_lock:
         pending_entry["qty"] = qty
         pending_entry["entry"] = ref_price
-        if side == "S":
-            pending_entry["tp_px"] = ref_price * (1 - tp_pct / leverage)
+        if tp_pct:
+            if side == "S":
+                pending_entry["tp_px"] = ref_price * (1 - tp_pct / leverage)
+            else:
+                pending_entry["tp_px"] = ref_price * (1 + tp_pct / leverage)
         else:
-            pending_entry["tp_px"] = ref_price * (1 + tp_pct / leverage)
-        pending_entry["be_done"] = False
-        pending_entry["partial_done"] = False
-        pending_entry["step_done"] = False
+            # 익절 주문 없음(직접 익절). 봇 포지션 표시용으로 먼 값만 기억 (거래소엔 안 걸림)
+            pending_entry["tp_px"] = ref_price * (0.5 if side == "S" else 1.5)
+            pending_entry["no_tp"] = True
+        hands_off = bool(fixed)   # BTC 클러스터: 본절·절반 익절·단계 손절 안 함
+        pending_entry["be_done"] = hands_off
+        pending_entry["partial_done"] = hands_off
+        pending_entry["step_done"] = hands_off
         pending_entry["margin"] = round(notional / leverage, 2)
         pending_entry["leverage"] = leverage
-        pending_entry["tp_pct_px"] = round(tp_pct / leverage, 5)   # 가격 기준 익절 거리
+        pending_entry["tp_pct_px"] = round(tp_pct / leverage, 5) if tp_pct else None   # 가격 기준 익절 거리
         pending_entry["sl_pct_px"] = round(sl_pct / leverage, 5)   # 가격 기준 손절 거리
         pending_entry.pop("pending", None)
         save_state(_state)
@@ -2131,8 +2152,11 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
     notify("🚀 신규 진입 (OKX)",
            f"{label} 진입 완료 · {source}\n━━━━━━━━━━\n📊 종목: {inst_id}\n📦 수량: {qty}\n"
            f"💵 증거금: {notional / leverage:.0f} × {leverage}배 = 포지션 {notional:.0f} USDT\n"
-           f"💰 진입가: {ref_price}\n━━━━━━━━━━\n"
-           f"📈 오늘 성공: {stats['success']}회 / 실패: {stats['fail']}회")
+           f"💰 진입가: {ref_price}\n"
+           + (f"🛑 손절가: {ref_price * (1 + sl_pct / leverage) if side == 'S' else ref_price * (1 - sl_pct / leverage):,.1f}"
+              f" ({sl_pct / leverage * 100:.2f}%, 약 -{notional * sl_pct / leverage:.0f} USDT)\n"
+              f"🎯 익절: 직접 하세요 (익절 주문 없음)\n" if not tp_pct else "")
+           + f"━━━━━━━━━━\n📈 오늘 성공: {stats['success']}회 / 실패: {stats['fail']}회")
 
 
 # ----------------------------------------------------------------------------
@@ -2223,11 +2247,14 @@ def zetro_poll_loop():
                 if not rule_name:
                     continue   # 정한 신호가 아니면 진입 안 함
                 rule = ZETRO_SIGNAL_RULES[rule_name]
+                if rule["type"] == "cluster_touch":
+                    kind = str(sig.get("kind", "")).lower()
+                    side = "short" if kind == "res" else ("long" if kind == "sup" else side)
                 if rule["symbols"] and _plain_symbol(symbol) not in rule["symbols"]:
                     log.info("%s 신호는 %s 종목 진입 안 함: %s", rule_name, symbol, sig)
                     continue
                 if rule.get("tfs") and tf.lower() not in rule["tfs"]:
-                    log.info("%s 신호가 %s봉이라 진입 안 함 (5분봉만): %s", rule_name, tf, sig)
+                    log.info("%s 신호가 %s봉이라 진입 안 함 (%s만): %s", rule_name, tf, "/".join(sorted(rule["tfs"])), sig)
                     continue
                 if side not in ("long", "short") or not symbol:
                     log.info("zetro 신호 형식 불명확(스킵): %s", sig)
@@ -2236,6 +2263,10 @@ def zetro_poll_loop():
                 if age_sec is None or age_sec > rule["max_age_sec"]:
                     log.info("%s 신호가 %s초 지나서 스킵: %s", rule_name,
                              f"{age_sec:.0f}" if age_sec is not None else "?", sig)
+                    if rule_name == BTC_CLUSTER_SOURCE and side in ("long", "short"):
+                        notify_skip(normalize_symbol(symbol), rule_name, "S" if side == "short" else "L",
+                                    f"신호가 뜬 지 {age_sec:.0f}초 지남 (최대 {rule['max_age_sec']}초) · {tf}봉"
+                                    if age_sec is not None else "신호 시각을 알 수 없음")
                     continue
 
                 inst_id = normalize_symbol(symbol)
