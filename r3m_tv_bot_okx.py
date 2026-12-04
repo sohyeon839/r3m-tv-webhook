@@ -122,7 +122,7 @@ MAX_SAME_SIDE = 2         # 같은 방향(숏끼리·롱끼리) 동시 최대 �
 SYMBOL_MAX_STACK_OVERRIDE = {}
 # 누적 성적 집계 시작 시각 (한국시간). 이 시각 이후 봇이 진입한 거래만 집계해요.
 # 새로 처음부터 세고 싶으면 이 값을 바꾸세요.
-STATS_START_KST = "2026-11-24 00:00"   # 11/24 0시부터 누적 성적 새로 시작
+STATS_START_KST = "2026-12-05 00:00"   # 12/5 0시부터 누적 성적 새로 시작 (2주 지켜보기)
 
 # 누적 성적에서 빼버릴 신호 (기록을 지우고 합계에서도 뺌)
 STATS_EXCLUDE_SOURCES = {"클러스터"}
@@ -833,17 +833,15 @@ def sync_transfers() -> None:
 BACKFILL_DATES: list = []   # 지난 날짜 다시 계산 안 함
 
 # 이 날짜 이전 기록지·거래 기록은 지움 (11/24부터 새로 기록, 자동매매만 1000으로 다시 시작)
-JOURNAL_START = "2026-11-24"
-STARTING_BALANCE = 1000.0   # 기록 시작할 때 잔고 (기록지 맨 위에 표시)
+JOURNAL_START = "2026-12-05"
+STARTING_BALANCE = 1200.0   # 기록 시작할 때 잔고 (기록지 맨 위에 표시)
 
 
 def purge_old_journal() -> None:
     j = _state.get("journal", {})
     for d in [d for d in j if d < JOURNAL_START]:
         j.pop(d, None)
-    start_ms = int(datetime.strptime(JOURNAL_START, "%Y-%m-%d").replace(tzinfo=KST).timestamp() * 1000)
-    tl = _state.get("trade_log", [])
-    _state["trade_log"] = [t for t in tl if t.get("t", 0) >= start_ms]
+    # 거래 기록(trade_log)은 지우지 않고 보관 → 기록지 화면엔 시작일부터만 보이고, CSV에는 전부 남음 (분석용)
     save_state(_state)
 
 
