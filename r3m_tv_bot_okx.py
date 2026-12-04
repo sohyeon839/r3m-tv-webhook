@@ -1862,6 +1862,25 @@ def btc_guard_blocked(side: str) -> Optional[str]:
     return None
 
 
+def _kst_hm(ts: float) -> str:
+    return datetime.fromtimestamp(ts, KST).strftime("%H:%M")
+
+
+def btc_guard_status() -> str:
+    """지금 BTC 필터로 멈춘 방향과 다시 시작 예정 시각 (없으면 빈 문자열)"""
+    now = time.time()
+    s_until, l_until = _btc_guard.get("S", 0.0), _btc_guard.get("L", 0.0)
+    parts = []
+    if now < s_until and now < l_until and abs(s_until - l_until) < 60:
+        parts.append(f"롱·숏 모두 {_kst_hm(max(s_until, l_until))}까지")
+    else:
+        if now < s_until:
+            parts.append(f"숏 {_kst_hm(s_until)}까지")
+        if now < l_until:
+            parts.append(f"롱 {_kst_hm(l_until)}까지")
+    return " / ".join(parts)
+
+
 def btc_guard_loop():
     log.info("BTC 급변동 필터 시작: 15분 ±%.1f%% / 5분봉 폭 %.1f%% / 풀림 %d분",
              BTC_GUARD_MOVE_PCT * 100, BTC_GUARD_RANGE_PCT * 100, BTC_GUARD_COOLDOWN_MIN)
@@ -1899,7 +1918,8 @@ def btc_guard_loop():
                 what = "롱·숏 모두" if (active["S"] and active["L"]) else ("숏" if started[0] == "S" else "롱")
                 notify("⚡ BTC 급변동 — 진입 멈춤",
                        f"{hits[started[0]]}\n→ {what} 신규 진입을 멈춰요 (BTC {last:,.1f}).\n"
-                       f"잠잠해지고 {BTC_GUARD_COOLDOWN_MIN}분 지나면 다시 진입해요.\n"
+                       f"⏰ 다시 시작 예정: {_kst_hm(until)} (한국시간)\n"
+                       f"   그 사이 BTC가 또 크게 흔들리면 그때부터 {BTC_GUARD_COOLDOWN_MIN}분 더 늦어져요.\n"
                        f"열려 있는 포지션은 익절·손절 그대로 유지돼요.")
             ended = [sd for sd in ("S", "L") if active[sd] and now >= _btc_guard.get(sd, 0.0)]
             for sd in ended:
@@ -1978,7 +1998,8 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
     why = btc_guard_blocked(side)
     if why:
         log.info("%s %s %s 신호 스킵 — %s", source, inst_id, "숏" if side == "S" else "롱", why)
-        notify_skip(inst_id, source, side, f"BTC 급변동 필터 ({why})")
+        notify_skip(inst_id, source, side,
+                    f"BTC 급변동 필터 ({why})\n⏰ {_kst_hm(_btc_guard.get(side, 0.0))}쯤 다시 시작 예정")
         return
 
     # OKX에 이미 이 종목 포지션이 있으면(직접 들어간 수동 포지션 등) 봇은 들어가지 않음
@@ -2530,6 +2551,9 @@ def heartbeat_loop():
                 loss_now, loss_limit = daily_loss_info()
                 stopped_flag = check_daily_sl_limit()
             stopped = "\n⛔ 오늘 손실 한도 도달 — 신규 진입 중지 중" if stopped_flag else ""
+            g = btc_guard_status()
+            if g:
+                stopped += f"\n⚡ BTC 급변동으로 멈춤: {g} (더 흔들리면 늦어짐)"
             if loss_limit is not None:
                 room = loss_now + loss_limit
                 stopped = (f"\n🧯 오늘 멈춤 기준: 손익 -{loss_limit:.2f} USDT 되면 중지"
