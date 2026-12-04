@@ -453,7 +453,7 @@ def _daily(key: str, defaults: dict) -> dict:
 
 
 # 손실 한도로 멈춘 날 다시 돌릴 때 이 줄을 바꿔서 커밋 (새 배포 → 오늘 한도 초기화)
-LIMIT_RESET_NOTE = "2026-11-26 09:2x 사용자 요청으로 다시 시작"
+LIMIT_RESET_NOTE = "2026-12-04 23:18 사용자 요청으로 지금부터 다시 시작"
 
 
 def reset_sl_on_new_commit() -> None:
