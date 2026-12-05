@@ -850,6 +850,28 @@ def purge_old_journal() -> None:
 WIPE_DAY = {"date": "2026-12-05", "id": "wipe-1205a"}
 
 
+# '지움' 표시된 거래를 CSV에서도 완전히 삭제 (한 번만 실행, 이 날짜만)
+DROP_WIPED = {"date": "2026-12-05", "id": "drop-1205"}
+
+
+def drop_wiped_once() -> None:
+    date, did = DROP_WIPED.get("date"), DROP_WIPED.get("id")
+    if not date or not did:
+        return
+    with _state_lock:
+        done = _state.setdefault("wiped", [])
+        if did in done:
+            return
+        tl = _state.get("trade_log", [])
+        keep = [t for t in tl if not (t.get("wiped") and
+                datetime.fromtimestamp(t.get("t", 0) / 1000, KST).strftime("%Y-%m-%d") == date)]
+        n = len(tl) - len(keep)
+        _state["trade_log"] = keep
+        done.append(did)
+        save_state(_state)
+    log.info("%s 지움 표시된 거래 %d건을 CSV에서도 삭제", date, n)
+
+
 def wipe_day_once() -> None:
     date, wid = WIPE_DAY.get("date"), WIPE_DAY.get("id")
     if not date or not wid:
@@ -2908,6 +2930,7 @@ def main():
     recover_bot_positions()
     purge_old_journal()
     wipe_day_once()
+    drop_wiped_once()
     seed_journal_today()
 
     log.info("상태 파일 위치: %s (%s)", STATE_FILE.resolve(),
