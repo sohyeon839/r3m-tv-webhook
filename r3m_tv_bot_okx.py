@@ -701,7 +701,7 @@ def trades_csv() -> bytes:
     cols = [("시간(KST)", None), ("종목", "inst"), ("신호", "src"), ("방향", "side"), ("결과", "kind"),
             ("실현손익", "pnl"), ("수수료전손익", "gross"), ("수수료", "fee"), ("펀딩비", "funding"),
             ("진입가", "entry"), ("청산가", "close"), ("보유(분)", "hold_min"), ("증거금", "margin"),
-            ("배율", "lev"), ("익절거리", "tp_px_pct"), ("손절거리", "sl_px_pct"), ("본절", "be"), ("절반익절", "partial"), ("단계손절", "step"), ("시간손절", "time_stop")]
+            ("배율", "lev"), ("익절거리", "tp_px_pct"), ("손절거리", "sl_px_pct"), ("본절", "be"), ("절반익절", "partial"), ("단계손절", "step"), ("시간손절", "time_stop"), ("기록지에서지움", "wiped")]
     kind_ko = {"win": "익절", "be": "본절", "loss": "손절"}
     side_ko = {"S": "숏", "L": "롱"}
     with _state_lock:
@@ -847,7 +847,7 @@ def purge_old_journal() -> None:
 
 # 하루 기록 지우기 (한 번만 실행): 이 날짜에 봇이 켜지기 전까지 한 거래를 기록지·누적 성적·오늘 한도에서 지움
 # → 그날 0시처럼 다시 시작. 다시 쓰려면 날짜와 id를 바꾸면 돼요.
-WIPE_DAY = {"date": "2026-11-26", "id": "wipe-1126"}
+WIPE_DAY = {"date": "2026-12-05", "id": "wipe-1205a"}
 
 
 def wipe_day_once() -> None:
@@ -861,8 +861,9 @@ def wipe_day_once() -> None:
         now_ms = int(time.time() * 1000)
         d0 = int(datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=KST).timestamp() * 1000)
         tl = _state.get("trade_log", [])
-        gone = [t for t in tl if d0 <= t.get("t", 0) < now_ms]
-        _state["trade_log"] = [t for t in tl if t not in gone]
+        gone = [t for t in tl if d0 <= t.get("t", 0) < now_ms and not t.get("wiped")]
+        for t in gone:
+            t["wiped"] = True   # 지우지 않고 '지움' 표시만 → 기록지·성적에선 빠지고 CSV엔 남음
         # 누적 성적에서 빼기
         st = _cum_stats()
         smin = _stats_start_ms()
@@ -880,7 +881,7 @@ def wipe_day_once() -> None:
                 if not src.get("win") and not src.get("loss"):
                     st["by_source"].pop(t.get("src") or "기타", None)
         rest = [float(t.get("pnl", 0.0)) for t in _state["trade_log"]
-                if t.get("t", 0) >= smin and t.get("src") not in STATS_EXCLUDE_SOURCES]
+                if t.get("t", 0) >= smin and t.get("src") not in STATS_EXCLUDE_SOURCES and not t.get("wiped")]
         st["best"] = max(rest) if rest else None
         st["worst"] = min(rest) if rest else None
         # 그날 기록지 칸: 0시 잔액·입출금은 두고 거래만 0으로
@@ -1263,7 +1264,7 @@ def render_report_html() -> bytes:
         journal = {k: v for k, v in json.loads(json.dumps(_state.get("journal", {}))).items()
                    if k >= JOURNAL_START}
         _js_ms = int(datetime.strptime(JOURNAL_START, "%Y-%m-%d").replace(tzinfo=KST).timestamp() * 1000)
-        trades = [t for t in _state.get("trade_log", []) if t.get("t", 0) >= _js_ms][-40:]
+        trades = [t for t in _state.get("trade_log", []) if t.get("t", 0) >= _js_ms and not t.get("wiped")][-40:]
         acct = dict(_state.get("last_account") or {})
     esc = html.escape
     days = sorted(journal.items(), reverse=True)
