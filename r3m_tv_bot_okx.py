@@ -55,7 +55,7 @@ import requests
 # ----------------------------------------------------------------------------
 
 # 증거금 기준 (포지션 규모 = 증거금 × 레버리지)
-MARGIN_USDT = 100.0      # 진입 1번당 증거금 (모든 신호 공통, 고정)
+MARGIN_USDT = 130.0      # 진입 1번당 증거금 (모든 신호 공통, 고정)
 LEVERAGE = 3             # 기본 레버리지 (신호별로 아래 규칙에서 따로 지정 가능)
 
 # 방향별 배율 (모든 신호 공통으로 우선 적용). None이면 신호별 설정을 따름.
@@ -95,10 +95,10 @@ LONG_ENTRY_ENABLED = True   # 롱 진입 켬 (끄려면 False)
 AUTO_MARGIN_PCT = 0           # 꺼짐 (켜려면 0.20 = 잔고의 20%). 지금은 증거금 200 고정
 AUTO_MARGIN_MIN = 50.0       # 아무리 줄어도 이 아래로는 안 내림
 AUTO_MARGIN_MAX = 300.0      # 아무리 늘어도 이 위로는 안 올림
-LONG_LEVERAGE = 3        # 롱 3배 (증거금 100 → 포지션 300)
+LONG_LEVERAGE = 3        # 롱 3배 (증거금 130 → 포지션 390)
 # 롱일 때만 증거금을 따로 (신호 이름: 증거금)
 LONG_MARGIN_OVERRIDE: dict = {}   # 롱일 때만 증거금을 따로 (예: {"아트로포스": 150.0})
-SHORT_LEVERAGE = 3       # 숏 3배 (증거금 100 → 포지션 300)
+SHORT_LEVERAGE = 3       # 숏 3배 (증거금 130 → 포지션 390)
 TAKE_PROFIT_PCT = 0.10   # 증거금 대비 +10% 익절 (3배 → 가격 +3.33%)
 STOP_LOSS_PCT = 0.05     # 증거금 대비 -5% 손절 (3배 → 가격 -1.67%)
 
@@ -112,7 +112,7 @@ SYMBOL_MARGIN_OVERRIDE = {
 #  - 손절만 걸고 익절은 직접 (본절·절반 익절·단계 손절도 안 함)
 #  - 숏2·롱2 한도와 따로 BTC 1개
 SOURCE_FIXED: dict = {
-    "BTC 클러스터": {"margin": 100.0, "leverage": 10, "sl_px": 0.01, "tp_px": None},   # 손절 가격 1%
+    "BTC 클러스터": {"margin": 130.0, "leverage": 10, "sl_px": 0.01, "tp_px": None},   # 손절 가격 1%
 }
 BTC_CLUSTER_SOURCE = "BTC 클러스터"
 
@@ -210,7 +210,7 @@ SCREENER_RULES = {
         "tf": "5m",
         "symbols": None,            # 전 종목
         "max_age_sec": 60,          # 뜬 지 1분 이내만
-        "margin": 100,              # 증거금 100 USDT 고정 (3배 → 포지션 300)
+        "margin": 130,              # 증거금 130 USDT 고정 (3배 → 포지션 390)
         "leverage": 3,
         "tp_pct": 0.06,             # 증거금 대비 +6% 익절 (3배 → 가격 +2.0%) — 스크리너 최대수익 분석 반영
         "sl_pct": 0.05,             # 증거금 대비 -5% 손절 (3배 → 가격 -1.67%)
@@ -223,7 +223,7 @@ SCREENER_RULES = {
         "tf": "5m",
         "symbols": None,            # 전 종목
         "max_age_sec": 180,         # 뜬 지 3분 이내만
-        "margin": 100,              # 증거금 100 USDT 고정 (3배 → 포지션 300). 손절(2.5%) 1번 약 -7.5
+        "margin": 130,              # 증거금 130 USDT 고정 (3배 → 포지션 390). 손절(2.5%) 1번 약 -10
         "leverage": 3,              # 아래 % 는 3배 기준 (실제 5배로 들어가도 가격 기준 거리는 그대로)
         "tp_pct": 0.09,             # 가격 -3.0% 에서 익절 (숏)
         "sl_pct": 0.075,            # 가격 +2.5% 에서 손절 (1.67%와 3.5%의 중간)
@@ -244,7 +244,7 @@ HOOK_RULES = {
         "sl_pct": 0.05,     # 증거금 대비 -5% 손절 (3배 → 가격 -1.67%)
     },
     "atropos": {            # 아트로포스 (API 키가 멈췄을 때 zetro 알림으로 대신 받기)
-        "margin": 100,
+        "margin": 130,
         "tp_pct": 0.06,     # 가격 +2.0% (3배 기준)
         "symbols": None,
         "intervals": {"5"},
@@ -252,7 +252,7 @@ HOOK_RULES = {
         "leverage": LEVERAGE,
     },
     "oracle": {             # 오라클 저항 (API 키가 멈췄을 때 zetro 알림으로 대신 받기)
-        "margin": 100,
+        "margin": 130,
         "tp_pct": 0.09,       # 가격 -3.0% 익절 (3배 기준)
         "sl_pct": 0.075,      # 가격 +2.5% 손절 (3배 기준)
         "symbols": None,
