@@ -1016,6 +1016,11 @@ def format_day_summary(date: str) -> str:
         ws = (dt - timedelta(days=dt.weekday())).strftime("%Y-%m-%d")
         wsum = sum(v.get("pnl", 0.0) for d, v in _state.get("journal", {}).items() if max(ws, JOURNAL_START) <= d <= date)
         lines.append(f"📅 이번 주 {wsum:+.2f} / 목표 {WEEKLY_TARGET_USD:.0f} ({wsum / WEEKLY_TARGET_USD * 100:.0f}%)")
+    try:
+        ps = paper_stats()
+        lines.append(f"🧪 모의 계좌(200만 필터): {ps['bal']:,.2f} (누적 {ps['pnl']:+.2f}, 거래 {ps['n']}번, 승률 {ps['rate']:.0f}%)")
+    except Exception:  # noqa: BLE001
+        pass
     dep, wd = day.get("dep", 0.0), day.get("wd", 0.0)
     if dep or wd:
         lines.append(f"🏦 입출금: 입금 +{dep:.2f} / 출금 {wd:.2f} → 합계 {dep + wd:+.2f}")
@@ -1282,6 +1287,158 @@ REPORT_ICON_180 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAYAAAA9zQYy
 REPORT_ICON_64 = base64.b64decode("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")
 
 
+# ----------------------------------------------------------------------------
+# 🧪 모의 매매: 거래대금 200만 달러 이상 코인에 뜬 신호를 가상으로 진입 (돈은 안 움직임)
+#  - 가상 잔고 500 USDT로 시작, 실제 매매와 같은 크기(증거금×배율)·같은 익절/손절/본절/절반익절/단계손절/시간손절
+#  - 실제 매매가 건너뛰어도(포지션 꽉 참·손실 한도 등) 모의는 따로 들어감. 가상 잔고가 모자라면 그때만 건너뜀
+#  - 수수료는 한 번 사고팔 때 포지션의 0.05%씩 빼서 현실에 가깝게
+PAPER_ENABLED = True
+PAPER_MIN_VOL = 2_000_000
+PAPER_START = "2026-12-07 08:35"   # 시작 시각 (한국시간) — 바꾸면 모의 계좌가 새로 시작
+PAPER_BALANCE = 500.0
+PAPER_FEE = 0.0005
+PAPER_POLL_SEC = 5
+
+
+def _paper() -> dict:
+    pp = _state.setdefault("paper", {})
+    if pp.get("start") != PAPER_START:
+        pp.clear()
+        pp.update({"start": PAPER_START, "bal": PAPER_BALANCE, "open": {}, "trades": []})
+    return pp
+
+
+def paper_open(inst_id: str, side: str, source: str, tp_px_pct: Optional[float], sl_px_pct: float,
+               margin: float, leverage: int) -> None:
+    if not PAPER_ENABLED or source in SOURCE_FIXED or inst_id in BOT_EXCLUDE_SYMBOLS:
+        return
+    try:
+        vol = _executor.get_24h_volume_usd(inst_id)
+        if vol < PAPER_MIN_VOL:
+            return
+        px = _executor.get_mark_price(inst_id)
+    except Exception as e:  # noqa: BLE001
+        log.info("모의 진입 확인 실패(무시): %s %s", inst_id, e)
+        return
+    with _state_lock:
+        pp = _paper()
+        if inst_id in pp["open"]:
+            return
+        used = sum(o["margin"] for o in pp["open"].values())
+        if pp["bal"] - used < margin:
+            log.info("모의 잔고 부족으로 %s 모의 진입 건너뜀", inst_id)
+            return
+        notional = margin * leverage
+        sgn = 1 if side == "L" else -1
+        pp["open"][inst_id] = {
+            "side": side, "src": source, "entry": px, "qty_usd": notional, "rem": 1.0, "margin": margin,
+            "lev": leverage, "vol": round(vol), "t": int(time.time() * 1000), "realized": -notional * PAPER_FEE,
+            "tp": px * (1 + sgn * tp_px_pct) if tp_px_pct else None,
+            "sl": px * (1 - sgn * sl_px_pct), "be": False, "partial": False, "step": False,
+        }
+        save_state(_state)
+    log.info("🧪 모의 진입: %s %s %s @ %s (거래대금 $%s)", source, inst_id, side, px, f"{vol:,.0f}")
+
+
+def _paper_close(pp: dict, inst_id: str, o: dict, px: float, why: str) -> None:
+    sgn = 1 if o["side"] == "L" else -1
+    part = o["qty_usd"] * o["rem"]
+    o["realized"] += part * sgn * (px - o["entry"]) / o["entry"] - part * PAPER_FEE
+    pnl = o["realized"]
+    move = sgn * (px - o["entry"]) / o["entry"]
+    kind = "loss" if pnl < 0 else ("be" if (o["partial"] and move < 0.009) or pnl < 1.0 else "win")
+    pp["bal"] = pp["bal"] + pnl
+    pp["trades"].append({"t": int(time.time() * 1000), "inst": inst_id, "src": o["src"], "side": o["side"],
+                         "pnl": round(pnl, 4), "kind": kind, "why": why, "vol": o["vol"],
+                         "entry": o["entry"], "close": px})
+    if len(pp["trades"]) > 5000:
+        del pp["trades"][:-5000]
+    pp["open"].pop(inst_id, None)
+    log.info("🧪 모의 종료: %s %s %+.2f (%s)", inst_id, why, pnl, why)
+
+
+def paper_loop():
+    while True:
+        time.sleep(PAPER_POLL_SEC)
+        if not PAPER_ENABLED:
+            continue
+        try:
+            with _state_lock:
+                items = list(_paper()["open"].items())
+            for inst_id, o in items:
+                try:
+                    px = _executor.get_mark_price(inst_id)
+                except Exception:  # noqa: BLE001
+                    continue
+                sgn = 1 if o["side"] == "L" else -1
+                gain = sgn * (px - o["entry"]) / o["entry"]
+                with _state_lock:
+                    pp = _paper()
+                    if inst_id not in pp["open"]:
+                        continue
+                    # 손절 / 익절
+                    if sgn * (px - o["sl"]) <= 0:
+                        _paper_close(pp, inst_id, o, o["sl"], "손절" if not o["be"] else "본절·수익확보")
+                    elif o["tp"] and sgn * (px - o["tp"]) >= 0:
+                        _paper_close(pp, inst_id, o, o["tp"], "익절")
+                    else:
+                        ts_min = TIME_STOP_MIN.get(o["src"])
+                        if ts_min and not o["be"] and time.time() * 1000 - o["t"] >= ts_min * 60_000:
+                            _paper_close(pp, inst_id, o, px, "시간손절")
+                        else:
+                            if not o["partial"] and gain >= PARTIAL_TP_TRIGGER_PCT:
+                                part = o["qty_usd"] * PARTIAL_TP_RATIO
+                                o["realized"] += part * gain - part * PAPER_FEE
+                                o["rem"] = 1.0 - PARTIAL_TP_RATIO
+                                o["partial"] = True
+                            if not o["be"] and gain >= BREAKEVEN_TRIGGER_PCT:
+                                o["sl"] = o["entry"] * (1 + sgn * BREAKEVEN_BUFFER_PCT)
+                                o["be"] = True
+                            tp_dist = abs(o["tp"] - o["entry"]) / o["entry"] if o["tp"] else 1
+                            if not o["step"] and tp_dist > STEP_TRIGGER_PCT + 0.002 and gain >= STEP_TRIGGER_PCT:
+                                o["sl"] = o["entry"] * (1 + sgn * STEP_LOCK_PCT)
+                                o["step"] = o["be"] = True
+                    save_state(_state)
+        except Exception as ex:  # noqa: BLE001
+            log.warning("모의 매매 루프 오류: %s", ex)
+
+
+def paper_stats() -> dict:
+    today = _today()
+    with _state_lock:
+        pp = _paper()
+        rows = list(pp["trades"])
+        bal = pp["bal"]
+        n_open = len(pp["open"])
+        used = sum(o["margin"] for o in pp["open"].values())
+    pnl = sum(float(t.get("pnl", 0)) for t in rows)
+    tday = sum(float(t.get("pnl", 0)) for t in rows
+               if datetime.fromtimestamp(t["t"] / 1000, KST).strftime("%Y-%m-%d") == today)
+    w = sum(1 for t in rows if t.get("kind") == "win")
+    b = sum(1 for t in rows if t.get("kind") == "be")
+    l = sum(1 for t in rows if t.get("kind") == "loss")
+    n = len(rows)
+    return {"n": n, "win": w, "be": b, "loss": l, "pnl": pnl, "today": tday, "bal": bal,
+            "open": n_open, "used": used, "rate": (w + b) / n * 100 if n else 0}
+
+
+def render_paper_card() -> str:
+    p = paper_stats()
+    c = "pos" if p["pnl"] > 0 else ("neg" if p["pnl"] < 0 else "zero")
+    ct = "pos" if p["today"] > 0 else ("neg" if p["today"] < 0 else "zero")
+    return (f'<div class="card"><div class="tiny" style="color:var(--muted);font-weight:700">'
+            f'🧪 모의 계좌 · 200만 달러 필터 (시작 {PAPER_START[5:10].replace("-", "/")} · {PAPER_BALANCE:,.0f})</div>'
+            f'<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:4px">'
+            f'<div style="font-size:24px;font-weight:800">{p["bal"]:,.2f}</div>'
+            f'<div style="text-align:right"><div class="{c}" style="font-weight:800">{p["pnl"]:+.2f}'
+            f' ({p["pnl"] / PAPER_BALANCE * 100:+.1f}%)</div>'
+            f'<div class="tiny">오늘 <b class="{ct}">{p["today"]:+.2f}</b></div></div></div>'
+            f'<div class="tiny" style="margin-top:6px">거래 {p["n"]}번 · ✅ {p["win"]} / ➖ {p["be"]} / 🛑 {p["loss"]}'
+            f' · 승률 {p["rate"]:.0f}% · 열린 모의 포지션 {p["open"]}개 (증거금 {p["used"]:.0f})</div>'
+            f'<div class="tiny" style="color:var(--muted);margin-top:4px">거래대금 200만 달러 이상 코인에 뜬 신호만 가상 잔고 '
+            f'{PAPER_BALANCE:.0f}으로 따로 진입해요. 크기·익절·손절은 실제 매매와 같고, 수수료도 빼요. 돈은 안 움직여요.</div></div>')
+
+
 VOL_COMPARE_LEVELS = [(1_000_000, "100만 달러 이상 (지금 설정)"),
                       (2_000_000, "200만 달러 이상 (모의)"),
                       (3_000_000, "300만 달러 이상 (모의)")]
@@ -1498,6 +1655,7 @@ def render_report_html() -> bytes:
         tl = '<div class="empty">아직 거래가 없어요</div>'
 
     volcmp = render_vol_compare()
+    paper = render_paper_card()
     page = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f3f4f7"><meta http-equiv="refresh" content="60">
@@ -1572,6 +1730,8 @@ footer{{text-align:center;font-size:11px;color:var(--muted);margin-top:18px}}
 <div class="tiles">{tiles}</div>
 <h2>일별 기록</h2>
 {dcards}
+<h2>모의 매매</h2>
+{paper}
 <h2>거래대금별 성적 (모의 비교)</h2>
 {volcmp}
 <h2>최근 거래</h2>
@@ -2072,6 +2232,14 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
                    source: str = "기타", margin: Optional[float] = None) -> None:
     inst_id = normalize_symbol(symbol)
     side = "S" if side_raw == "short" else "L"
+    # 🧪 모의 매매 (실제 진입 여부와 상관없이, 200만 달러 이상만)
+    try:
+        _pf = LONG_LEVERAGE if side == "L" else SHORT_LEVERAGE
+        threading.Thread(target=paper_open, args=(
+            inst_id, side, source, (tp_pct / leverage) if tp_pct else None, sl_pct / leverage,
+            float(margin or MARGIN_USDT), int(_pf or leverage)), daemon=True).start()
+    except Exception:  # noqa: BLE001
+        pass
     if side == "L" and not LONG_ENTRY_ENABLED:
         log.info("롱 진입 꺼짐 — %s %s 롱 신호 무시", source, inst_id)
         return
@@ -3036,6 +3204,7 @@ def main():
     threading.Thread(target=sl_watch_loop, daemon=True).start()
     threading.Thread(target=manage_positions_loop, daemon=True).start()
     threading.Thread(target=btc_guard_loop, daemon=True).start()
+    threading.Thread(target=paper_loop, daemon=True).start()
     threading.Thread(target=daily_close_loop, daemon=True).start()
     log.info("매매 기록지: %s", report_url())
     log.info("실시간 포지션: %s", report_url().replace(REPORT_PATH, POSITIONS_PATH))
