@@ -55,7 +55,7 @@ import requests
 # ----------------------------------------------------------------------------
 
 # 증거금 기준 (포지션 규모 = 증거금 × 레버리지)
-MARGIN_USDT = 130.0      # 진입 1번당 증거금 (모든 신호 공통, 고정)
+MARGIN_USDT = 100.0      # 진입 1번당 증거금 (모든 신호 공통, 고정)
 LEVERAGE = 3             # 기본 레버리지 (신호별로 아래 규칙에서 따로 지정 가능)
 
 # 방향별 배율 (모든 신호 공통으로 우선 적용). None이면 신호별 설정을 따름.
@@ -95,10 +95,10 @@ LONG_ENTRY_ENABLED = True   # 롱 진입 켬 (끄려면 False)
 AUTO_MARGIN_PCT = 0           # 꺼짐 (켜려면 0.20 = 잔고의 20%). 지금은 증거금 200 고정
 AUTO_MARGIN_MIN = 50.0       # 아무리 줄어도 이 아래로는 안 내림
 AUTO_MARGIN_MAX = 300.0      # 아무리 늘어도 이 위로는 안 올림
-LONG_LEVERAGE = 3        # 롱 3배 (증거금 130 → 포지션 390)
+LONG_LEVERAGE = 5        # 롱 5배 (증거금 100 → 포지션 500)
 # 롱일 때만 증거금을 따로 (신호 이름: 증거금)
 LONG_MARGIN_OVERRIDE: dict = {}   # 롱일 때만 증거금을 따로 (예: {"아트로포스": 150.0})
-SHORT_LEVERAGE = 3       # 숏 3배 (증거금 130 → 포지션 390)
+SHORT_LEVERAGE = 5       # 숏 5배 (증거금 100 → 포지션 500)
 TAKE_PROFIT_PCT = 0.10   # 증거금 대비 +10% 익절 (3배 → 가격 +3.33%)
 STOP_LOSS_PCT = 0.05     # 증거금 대비 -5% 손절 (3배 → 가격 -1.67%)
 
@@ -112,13 +112,14 @@ SYMBOL_MARGIN_OVERRIDE = {
 #  - 손절만 걸고 익절은 직접 (본절·절반 익절·단계 손절도 안 함)
 #  - 숏2·롱2 한도와 따로 BTC 1개
 SOURCE_FIXED: dict = {
-    "BTC 클러스터": {"margin": 130.0, "leverage": 10, "sl_px": 0.01, "tp_px": None},   # 손절 가격 1%
+    "BTC 클러스터": {"margin": 100.0, "leverage": 10, "sl_px": 0.01, "tp_px": None},   # 손절 가격 1%
 }
 BTC_CLUSTER_SOURCE = "BTC 클러스터"
 
 MAX_STACK_POSITIONS = 1   # 같은 종목에 이미 포지션이 있으면 추가 진입 안 함
-MAX_BOT_POSITIONS = 6     # 봇 포지션 동시 최대 개수 (숏 3 + 롱 3, 수동·BTC 클러스터 제외)
-MAX_SAME_SIDE = 3         # 같은 방향(숏끼리·롱끼리) 동시 최대 개수 — 장이 한쪽으로 쏠릴 때 한꺼번에 손절 방지
+MAX_BOT_POSITIONS = 0     # 0 = 개수 제한 없음 (대신 아래 여유 증거금 30% 유지)
+MIN_FREE_MARGIN_PCT = 0.30   # 진입 후에도 잔고의 30%는 비어 있어야 진입 (청산 방지). 0이면 끔
+MAX_SAME_SIDE = 0         # 0 = 같은 방향 개수 제한 없음
 SYMBOL_MAX_STACK_OVERRIDE = {}
 # 누적 성적 집계 시작 시각 (한국시간). 이 시각 이후 봇이 진입한 거래만 집계해요.
 # 새로 처음부터 세고 싶으면 이 값을 바꾸세요.
@@ -210,7 +211,7 @@ SCREENER_RULES = {
         "tf": "5m",
         "symbols": None,            # 전 종목
         "max_age_sec": 60,          # 뜬 지 1분 이내만
-        "margin": 130,              # 증거금 130 USDT 고정 (3배 → 포지션 390)
+        "margin": 100,              # 증거금 100 USDT 고정 (규칙 %는 3배 기준, 실제 5배 → 포지션 500, 가격 기준 익절·손절 거리는 그대로)
         "leverage": 3,
         "tp_pct": 0.06,             # 증거금 대비 +6% 익절 (3배 → 가격 +2.0%) — 스크리너 최대수익 분석 반영
         "sl_pct": 0.05,             # 증거금 대비 -5% 손절 (3배 → 가격 -1.67%)
@@ -223,7 +224,7 @@ SCREENER_RULES = {
         "tf": "5m",
         "symbols": None,            # 전 종목
         "max_age_sec": 180,         # 뜬 지 3분 이내만
-        "margin": 130,              # 증거금 130 USDT 고정 (3배 → 포지션 390). 손절(2.5%) 1번 약 -10
+        "margin": 100,              # 증거금 100 USDT 고정 (실제 5배 → 포지션 500). 손절(2.5%) 1번 약 -12.5
         "leverage": 3,              # 아래 % 는 3배 기준 (실제 5배로 들어가도 가격 기준 거리는 그대로)
         "tp_pct": 0.09,             # 가격 -3.0% 에서 익절 (숏)
         "sl_pct": 0.075,            # 가격 +2.5% 에서 손절 (1.67%와 3.5%의 중간)
@@ -244,7 +245,7 @@ HOOK_RULES = {
         "sl_pct": 0.05,     # 증거금 대비 -5% 손절 (3배 → 가격 -1.67%)
     },
     "atropos": {            # 아트로포스 (API 키가 멈췄을 때 zetro 알림으로 대신 받기)
-        "margin": 130,
+        "margin": 100,
         "tp_pct": 0.06,     # 가격 +2.0% (3배 기준)
         "symbols": None,
         "intervals": {"5"},
@@ -252,7 +253,7 @@ HOOK_RULES = {
         "leverage": LEVERAGE,
     },
     "oracle": {             # 오라클 저항 (API 키가 멈췄을 때 zetro 알림으로 대신 받기)
-        "margin": 130,
+        "margin": 100,
         "tp_pct": 0.09,       # 가격 -3.0% 익절 (3배 기준)
         "sl_pct": 0.075,      # 가격 +2.5% 손절 (3배 기준)
         "symbols": None,
@@ -1653,6 +1654,14 @@ class OkxExecutor:
                  f"{tp_price:.6f}" if tp_price else "없음(직접 익절)", sl_price, data)
         return qty
 
+    def get_avail(self) -> tuple:
+        """(USDT 평가액 eq, 쓸 수 있는 금액 availEq)"""
+        data = self._request("GET", "/api/v5/account/balance", params={"ccy": "USDT"})
+        d = data["data"][0]["details"][0] if data["data"][0]["details"] else {}
+        eq = float(d.get("eq", 0) or 0)
+        av = d.get("availEq") or d.get("availBal") or 0
+        return eq, float(av or 0)
+
     def get_account_summary(self) -> dict:
         data = self._request("GET", "/api/v5/account/balance", params={"ccy": "USDT"})
         detail = data["data"][0]["details"][0] if data["data"][0]["details"] else {}
@@ -2125,6 +2134,21 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
     if side == "L" and source in LONG_MARGIN_OVERRIDE and not fixed:
         base_margin = LONG_MARGIN_OVERRIDE[source]
     notional = SYMBOL_MARGIN_OVERRIDE.get(inst_id, base_margin) * leverage
+    # 여유 증거금 확인: 진입 후에도 잔고의 MIN_FREE_MARGIN_PCT 는 남아 있어야 함
+    if MIN_FREE_MARGIN_PCT:
+        try:
+            eq_now, avail = _executor.get_avail()
+            need = notional / leverage
+            if eq_now and avail - need < eq_now * MIN_FREE_MARGIN_PCT:
+                _release()
+                log.info("%s 여유 증거금 부족으로 스킵 (쓸 수 있는 %.0f, 필요 %.0f, 남겨둘 %.0f)",
+                         inst_id, avail, need, eq_now * MIN_FREE_MARGIN_PCT)
+                notify_skip(inst_id, source, side,
+                            f"여유 증거금 부족 — 쓸 수 있는 돈 {avail:.0f}, 이번 진입 {need:.0f}, "
+                            f"남겨둘 {eq_now * MIN_FREE_MARGIN_PCT:.0f}(잔고의 {MIN_FREE_MARGIN_PCT * 100:.0f}%)")
+                return
+        except Exception as e:  # noqa: BLE001
+            log.warning("여유 증거금 확인 실패 — 그대로 진행: %s", format_okx_error(e))
     try:
         ref_price = _executor.get_mark_price(inst_id)
         qty = _executor.open_position(inst_id, side, notional, ref_price,
