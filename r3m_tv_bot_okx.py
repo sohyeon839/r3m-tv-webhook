@@ -166,7 +166,7 @@ ZETRO_MAX_SIGNAL_AGE_SEC = 180    # 기본: 3분보다 오래된 신호는 진�
 
 # 거래대금 필터 (zetro 스크리너의 "거래대금 100만 달러 이상"과 같은 기준)
 # OKX 해당 종목의 최근 24시간 거래대금이 이보다 작으면 진입 안 함
-MIN_24H_VOLUME_USD = 1_000_000
+MIN_24H_VOLUME_USD = 3_000_000   # 24시간 거래대금 300만 달러 이상만
 
 # API 조회로 들어온 신호의 실제 진입 ON/OFF
 # False: 신호는 계속 조회해서 로그에만 남기고 진입은 안 함 (웹훅 확인 중이라 꺼둔 상태)
@@ -197,7 +197,7 @@ SCREENER_POLL_SECONDS = 10       # 스크리너는 15초마다 갱신 → 10초�
 
 # 화면 스크리너 설정과 똑같이
 SCREENER_FILTERS = {
-    "minTurnover": "1e6",    # 거래대금 100만 달러 이상
+    "minTurnover": "3e6",    # 거래대금 300만 달러 이상
     "weak": "hide",          # 힘 없는 장 거르기
     "noise": "hide",         # 노이즈 제거 (보통)
     "ex": "okx",             # OKX에 있는 종목만
