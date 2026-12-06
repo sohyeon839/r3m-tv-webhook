@@ -118,7 +118,7 @@ BTC_CLUSTER_SOURCE = "BTC 클러스터"
 
 MAX_STACK_POSITIONS = 1   # 같은 종목에 이미 포지션이 있으면 추가 진입 안 함
 MAX_BOT_POSITIONS = 0     # 0 = 개수 제한 없음 (대신 아래 여유 증거금 30% 유지)
-MIN_FREE_MARGIN_PCT = 0.30   # 진입 후에도 잔고의 30%는 비어 있어야 진입 (청산 방지). 0이면 끔
+MIN_FREE_MARGIN_PCT = 0      # 꺼짐: 여유 증거금 안 남기고 신호 오면 다 진입 (켜려면 0.30)
 MAX_SAME_SIDE = 0         # 0 = 같은 방향 개수 제한 없음
 SYMBOL_MAX_STACK_OVERRIDE = {}
 # 누적 성적 집계 시작 시각 (한국시간). 이 시각 이후 봇이 진입한 거래만 집계해요.
