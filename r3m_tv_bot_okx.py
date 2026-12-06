@@ -702,7 +702,7 @@ def trades_csv() -> bytes:
     cols = [("시간(KST)", None), ("종목", "inst"), ("신호", "src"), ("방향", "side"), ("결과", "kind"),
             ("실현손익", "pnl"), ("수수료전손익", "gross"), ("수수료", "fee"), ("펀딩비", "funding"),
             ("진입가", "entry"), ("청산가", "close"), ("보유(분)", "hold_min"), ("증거금", "margin"),
-            ("배율", "lev"), ("익절거리", "tp_px_pct"), ("손절거리", "sl_px_pct"), ("본절", "be"), ("절반익절", "partial"), ("단계손절", "step"), ("시간손절", "time_stop"), ("기록지에서지움", "wiped")]
+            ("배율", "lev"), ("거래대금24h", "vol"), ("익절거리", "tp_px_pct"), ("손절거리", "sl_px_pct"), ("본절", "be"), ("절반익절", "partial"), ("단계손절", "step"), ("시간손절", "time_stop"), ("기록지에서지움", "wiped")]
     kind_ko = {"win": "익절", "be": "본절", "loss": "손절"}
     side_ko = {"S": "숏", "L": "롱"}
     with _state_lock:
@@ -1282,6 +1282,59 @@ REPORT_ICON_180 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAYAAAA9zQYy
 REPORT_ICON_64 = base64.b64decode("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")
 
 
+VOL_COMPARE_LEVELS = [(1_000_000, "100만 달러 이상 (지금 설정)"),
+                      (2_000_000, "200만 달러 이상 (모의)"),
+                      (3_000_000, "300만 달러 이상 (모의)")]
+
+
+def vol_compare_rows() -> list:
+    """거래대금이 기록된 봇 거래로, 필터를 200만·300만으로 했다면 어땠을지 계산"""
+    with _state_lock:
+        rows = [t for t in _state.get("trade_log", []) if t.get("vol") and not t.get("wiped")
+                and t.get("src") != BTC_CLUSTER_SOURCE]
+    out = []
+    for lv, name in VOL_COMPARE_LEVELS:
+        sub = [t for t in rows if t["vol"] >= lv]
+        n = len(sub)
+        w = sum(1 for t in sub if t.get("kind") == "win")
+        b = sum(1 for t in sub if t.get("kind") == "be")
+        l = sum(1 for t in sub if t.get("kind") == "loss")
+        pnl = sum(float(t.get("pnl", 0)) for t in sub)
+        out.append({"name": name, "n": n, "win": w, "be": b, "loss": l, "pnl": pnl,
+                    "rate": (w + b) / n * 100 if n else 0, "avg": pnl / n if n else 0})
+    small = [t for t in rows if t["vol"] < 2_000_000]
+    if small:
+        pnl = sum(float(t.get("pnl", 0)) for t in small)
+        out.append({"name": "└ 100만~200만 코인만", "n": len(small),
+                    "win": sum(1 for t in small if t.get("kind") == "win"),
+                    "be": sum(1 for t in small if t.get("kind") == "be"),
+                    "loss": sum(1 for t in small if t.get("kind") == "loss"), "pnl": pnl,
+                    "rate": sum(1 for t in small if t.get("kind") in ("win", "be")) / len(small) * 100,
+                    "avg": pnl / len(small)})
+    return out
+
+
+def render_vol_compare() -> str:
+    rows = vol_compare_rows()
+    if not rows or not rows[0]["n"]:
+        return ('<div class="card"><div class="tiny" style="color:var(--muted)">'
+                '아직 데이터가 없어요. 12/7부터 진입하는 거래마다 거래대금을 기록해서, '
+                '필터를 200만·300만 달러로 했다면 성적이 어땠을지 여기서 비교해요.</div></div>')
+    def c(v):
+        return "pos" if v > 0 else ("neg" if v < 0 else "zero")
+    trs = "".join(
+        f'<tr><td style="text-align:left">{html.escape(r["name"])}</td><td>{r["n"]}</td>'
+        f'<td>{r["win"]} / {r["be"]} / {r["loss"]}</td><td>{r["rate"]:.0f}%</td>'
+        f'<td class="{c(r["pnl"])}">{r["pnl"]:+.2f}</td><td class="{c(r["avg"])}">{r["avg"]:+.2f}</td></tr>'
+        for r in rows)
+    return ('<div class="card" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:right">'
+            '<thead><tr style="color:var(--muted);font-size:11px"><th style="text-align:left">필터</th><th>거래</th>'
+            '<th>익절/본절/손절</th><th>승률</th><th>손익</th><th>거래당</th></tr></thead>'
+            f'<tbody>{trs}</tbody></table>'
+            '<div class="tiny" style="color:var(--muted);margin-top:6px">실제로는 100만 달러 이상 전부 진입해요. '
+            '200만·300만은 그 기준이었다면 들어갔을 거래만 골라서 계산한 모의 성적이에요 (BTC 클러스터 제외).</div></div>')
+
+
 def render_report_html() -> bytes:
     with _state_lock:
         journal = {k: v for k, v in json.loads(json.dumps(_state.get("journal", {}))).items()
@@ -1444,6 +1497,7 @@ def render_report_html() -> bytes:
     if not tl:
         tl = '<div class="empty">아직 거래가 없어요</div>'
 
+    volcmp = render_vol_compare()
     page = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f3f4f7"><meta http-equiv="refresh" content="60">
@@ -1518,6 +1572,8 @@ footer{{text-align:center;font-size:11px;color:var(--muted);margin-top:18px}}
 <div class="tiles">{tiles}</div>
 <h2>일별 기록</h2>
 {dcards}
+<h2>거래대금별 성적 (모의 비교)</h2>
+{volcmp}
 <h2>최근 거래</h2>
 <div class="list">{tl}</div>
 <footer>봇 거래만 기록 · 수동 거래 제외 · 하루 기준 한국시간 0시<br><a href="{REPORT_PATH}/trades.csv" style="color:inherit">📥 전체 거래 기록 엑셀(CSV) 받기</a></footer>
@@ -1846,7 +1902,7 @@ def sync_positions_from_exchange() -> None:
                 # 봇이 진입한 기록(tp_px)이 없으면 수동 포지션으로 보고 성적·손절 횟수에서 제외
                 "manual": (not prev.get("tp_px")) or (inst_id in BOT_EXCLUDE_SYMBOLS
                                                        and prev.get("source") not in SOURCE_FIXED),
-                **{k: prev[k] for k in ("no_tp", "margin", "leverage", "tp_pct_px", "sl_pct_px", "time_stopped")
+                **{k: prev[k] for k in ("no_tp", "margin", "leverage", "tp_pct_px", "sl_pct_px", "time_stopped", "vol24h")
                    if k in prev},
             }]
         _state["positions"] = new_positions
@@ -2134,6 +2190,11 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
     if side == "L" and source in LONG_MARGIN_OVERRIDE and not fixed:
         base_margin = LONG_MARGIN_OVERRIDE[source]
     notional = SYMBOL_MARGIN_OVERRIDE.get(inst_id, base_margin) * leverage
+    # 거래대금 기록 (모의 비교용: 200만·300만 달러 필터였다면 어땠을지)
+    try:
+        vol24 = _executor.get_24h_volume_usd(inst_id)
+    except Exception:  # noqa: BLE001
+        vol24 = None
     # 여유 증거금 확인: 진입 후에도 잔고의 MIN_FREE_MARGIN_PCT 는 남아 있어야 함
     if MIN_FREE_MARGIN_PCT:
         try:
@@ -2186,6 +2247,8 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
         pending_entry["partial_done"] = hands_off
         pending_entry["step_done"] = hands_off
         pending_entry["margin"] = round(notional / leverage, 2)
+        if vol24:
+            pending_entry["vol24h"] = round(vol24)
         pending_entry["leverage"] = leverage
         pending_entry["tp_pct_px"] = round(tp_pct / leverage, 5) if tp_pct else None   # 가격 기준 익절 거리
         pending_entry["sl_pct_px"] = round(sl_pct / leverage, 5)   # 가격 기준 손절 거리
@@ -2828,6 +2891,7 @@ def sl_watch_loop():
                     "margin": j0.get("margin"),
                     "lev": j0.get("leverage"),
                     "tp_px_pct": j0.get("tp_pct_px"),
+                    "vol": j0.get("vol24h"),
                     "sl_px_pct": j0.get("sl_pct_px"),
                     "be": bool(j0.get("be_done")),
                     "partial": bool(j0.get("partial_done")),
