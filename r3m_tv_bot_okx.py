@@ -421,7 +421,7 @@ def notify(title: str, message: str) -> None:
 # ----------------------------------------------------------------------------
 
 _state: Optional[dict] = None
-_state_lock = threading.Lock()
+_state_lock = threading.RLock()   # 같은 스레드가 다시 잡아도 멈추지 않게 (재진입 가능)
 
 
 def load_state() -> dict:
