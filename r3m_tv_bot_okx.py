@@ -152,6 +152,7 @@ STEP_LOCK_PCT = 0.010
 MAX_DAILY_SL_COUNT = 0    # 손절 "횟수" 한도 (0 = 사용 안 함, 아래 손실 % 한도를 사용)
 # 하루(한국시간 0시 기준) 봇 실현손실이 그날 시작 잔고의 5%가 되면 신규 진입 중지, 0시 지나면 자동 재개
 MAX_DAILY_LOSS_PCT = 0.05
+MAX_DAILY_LOSS_USD = 50.0   # 하루 손실 한도 금액 고정 (0이면 위 비율 사용)
 # 같은 종목을 하루(한국시간 0시 기준)에 이 횟수만큼 손절하면 그 종목은 그날 신규 진입 중지 (0 = 사용 안 함)
 MAX_SYMBOL_DAILY_SL = 2
 
@@ -497,6 +498,9 @@ def ensure_daily_base(eq: Optional[float] = None) -> None:
 def daily_loss_info() -> tuple:
     """(오늘 손실액, 한도액) — 한도액이 없으면 None"""
     d = _daily("daily_base", {"eq": None, "anchor_pnl": 0.0, "notified": False})
+    if MAX_DAILY_LOSS_USD:
+        total = _daily("daily_pnl", {"total": 0.0})["total"] - d.get("anchor_pnl", 0.0)
+        return total, MAX_DAILY_LOSS_USD
     if not d.get("eq") or not MAX_DAILY_LOSS_PCT:
         return 0.0, None
     total = _daily("daily_pnl", {"total": 0.0})["total"] - d.get("anchor_pnl", 0.0)
@@ -517,7 +521,7 @@ def maybe_notify_loss_limit() -> None:
         d["notified"] = True
         save_state(_state)
         notify("⛔ 오늘 자동매매 중지",
-               f"오늘 손실 {loss:+.2f} USDT로 한도(-{limit:.2f}, 시작 잔고의 {MAX_DAILY_LOSS_PCT * 100:.0f}%)에 도달했어요.\n"
+               f"오늘 손실 {loss:+.2f} USDT로 한도(-{limit:.2f})에 도달했어요.\n"
                f"이미 열린 포지션은 익절/손절 그대로 유지되고,\n"
                f"내일 한국시간 0시에 자동으로 다시 시작해요.")
 
