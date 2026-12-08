@@ -1021,8 +1021,9 @@ def format_day_summary(date: str) -> str:
         wsum = sum(v.get("pnl", 0.0) for d, v in _state.get("journal", {}).items() if max(ws, JOURNAL_START) <= d <= date)
         lines.append(f"📅 이번 주 {wsum:+.2f} / 목표 {WEEKLY_TARGET_USD:.0f} ({wsum / WEEKLY_TARGET_USD * 100:.0f}%)")
     try:
-        ps = paper_stats()
-        lines.append(f"🧪 모의 계좌(200만 필터): {ps['bal']:,.2f} (누적 {ps['pnl']:+.2f}, 거래 {ps['n']}번, 승률 {ps['rate']:.0f}%)")
+        for _k, _c in PAPER_ACCOUNTS.items():
+            ps = paper_stats(_k)
+            lines.append(f"🧪 모의({_c['title']}): {ps['bal']:,.2f} (누적 {ps['pnl']:+.2f}, 거래 {ps['n']}번, 승률 {ps['rate']:.0f}%)")
     except Exception:  # noqa: BLE001
         pass
     dep, wd = day.get("dep", 0.0), day.get("wd", 0.0)
@@ -1297,18 +1298,30 @@ REPORT_ICON_64 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeA
 #  - 실제 매매가 건너뛰어도(포지션 꽉 참·손실 한도 등) 모의는 따로 들어감. 가상 잔고가 모자라면 그때만 건너뜀
 #  - 수수료는 한 번 사고팔 때 포지션의 0.05%씩 빼서 현실에 가깝게
 PAPER_ENABLED = True
-PAPER_MIN_VOL = 2_000_000
-PAPER_START = "2026-12-08 21:00"   # 시작 시각 (한국시간) — 바꾸면 모의 계좌가 새로 시작
-PAPER_BALANCE = 500.0
 PAPER_FEE = 0.0005
 PAPER_POLL_SEC = 5
+PAPER_BALANCE = 500.0
+
+# 실제 진입은 끄고 모의로만 따라가는 신호
+REAL_DISABLED_SOURCES = {"아트로포스"}   # 12/8 성적 부진(6승 12패, -79)으로 실제 진입 끔
+
+# 모의 계좌들 (key: 이름, 시작 시각, 받는 신호, 최소 거래대금). 시작 시각을 바꾸면 그 계좌가 새로 시작
+PAPER_ACCOUNTS = {
+    "vol200": {"title": "200만 달러 필터", "start": "2026-12-08 21:00", "min_vol": 2_000_000,
+               "sources": None, "exclude": {"아트로포스"}},          # 실제로 켜진 신호를 200만 필터로
+    "atropos": {"title": "아트로포스 (실제 꺼짐)", "start": "2026-12-08 21:10", "min_vol": 1_000_000,
+                "sources": {"아트로포스"}, "exclude": set()},        # 실제로 켰을 때와 같은 조건
+}
+PAPER_START = PAPER_ACCOUNTS["vol200"]["start"]   # (예전 이름 호환)
 
 
-def _paper() -> dict:
-    pp = _state.setdefault("paper", {})
-    if pp.get("start") != PAPER_START:
+def _paper(key: str = "vol200") -> dict:
+    cfg = PAPER_ACCOUNTS[key]
+    allp = _state.setdefault("paper_accts", {})
+    pp = allp.setdefault(key, {})
+    if pp.get("start") != cfg["start"]:
         pp.clear()
-        pp.update({"start": PAPER_START, "bal": PAPER_BALANCE, "open": {}, "trades": []})
+        pp.update({"start": cfg["start"], "bal": PAPER_BALANCE, "open": {}, "trades": []})
     return pp
 
 
@@ -1316,32 +1329,38 @@ def paper_open(inst_id: str, side: str, source: str, tp_px_pct: Optional[float],
                margin: float, leverage: int) -> None:
     if not PAPER_ENABLED or source in SOURCE_FIXED or inst_id in BOT_EXCLUDE_SYMBOLS:
         return
+    keys = [k for k, c in PAPER_ACCOUNTS.items()
+            if (c["sources"] is None or source in c["sources"]) and source not in c["exclude"]]
+    if not keys:
+        return
     try:
         vol = _executor.get_24h_volume_usd(inst_id)
-        if vol < PAPER_MIN_VOL:
+        keys = [k for k in keys if vol >= PAPER_ACCOUNTS[k]["min_vol"]]
+        if not keys:
             return
         px = _executor.get_mark_price(inst_id)
     except Exception as e:  # noqa: BLE001
         log.info("모의 진입 확인 실패(무시): %s %s", inst_id, e)
         return
+    notional = margin * leverage
+    sgn = 1 if side == "L" else -1
     with _state_lock:
-        pp = _paper()
-        if inst_id in pp["open"]:
-            return
-        used = sum(o["margin"] for o in pp["open"].values())
-        if pp["bal"] - used < margin:
-            log.info("모의 잔고 부족으로 %s 모의 진입 건너뜀", inst_id)
-            return
-        notional = margin * leverage
-        sgn = 1 if side == "L" else -1
-        pp["open"][inst_id] = {
-            "side": side, "src": source, "entry": px, "qty_usd": notional, "rem": 1.0, "margin": margin,
-            "lev": leverage, "vol": round(vol), "t": int(time.time() * 1000), "realized": -notional * PAPER_FEE,
-            "tp": px * (1 + sgn * tp_px_pct) if tp_px_pct else None,
-            "sl": px * (1 - sgn * sl_px_pct), "be": False, "partial": False, "step": False,
-        }
+        for k in keys:
+            pp = _paper(k)
+            if inst_id in pp["open"]:
+                continue
+            used = sum(o["margin"] for o in pp["open"].values())
+            if pp["bal"] - used < margin:
+                log.info("모의(%s) 잔고 부족으로 %s 건너뜀", k, inst_id)
+                continue
+            pp["open"][inst_id] = {
+                "side": side, "src": source, "entry": px, "qty_usd": notional, "rem": 1.0, "margin": margin,
+                "lev": leverage, "vol": round(vol), "t": int(time.time() * 1000), "realized": -notional * PAPER_FEE,
+                "tp": px * (1 + sgn * tp_px_pct) if tp_px_pct else None,
+                "sl": px * (1 - sgn * sl_px_pct), "be": False, "partial": False, "step": False,
+            }
+            log.info("🧪 모의(%s) 진입: %s %s %s @ %s", k, source, inst_id, side, px)
         save_state(_state)
-    log.info("🧪 모의 진입: %s %s %s @ %s (거래대금 $%s)", source, inst_id, side, px, f"{vol:,.0f}")
 
 
 def _paper_close(pp: dict, inst_id: str, o: dict, px: float, why: str) -> None:
@@ -1358,7 +1377,34 @@ def _paper_close(pp: dict, inst_id: str, o: dict, px: float, why: str) -> None:
     if len(pp["trades"]) > 5000:
         del pp["trades"][:-5000]
     pp["open"].pop(inst_id, None)
-    log.info("🧪 모의 종료: %s %s %+.2f (%s)", inst_id, why, pnl, why)
+    log.info("🧪 모의 종료: %s %+.2f (%s)", inst_id, pnl, why)
+
+
+def _paper_step(pp: dict, inst_id: str, o: dict, px: float) -> None:
+    sgn = 1 if o["side"] == "L" else -1
+    gain = sgn * (px - o["entry"]) / o["entry"]
+    if sgn * (px - o["sl"]) <= 0:
+        _paper_close(pp, inst_id, o, o["sl"], "손절" if not o["be"] else "본절·수익확보")
+        return
+    if o["tp"] and sgn * (px - o["tp"]) >= 0:
+        _paper_close(pp, inst_id, o, o["tp"], "익절")
+        return
+    ts_min = TIME_STOP_MIN.get(o["src"])
+    if ts_min and not o["be"] and time.time() * 1000 - o["t"] >= ts_min * 60_000:
+        _paper_close(pp, inst_id, o, px, "시간손절")
+        return
+    if not o["partial"] and gain >= PARTIAL_TP_TRIGGER_PCT:
+        part = o["qty_usd"] * PARTIAL_TP_RATIO
+        o["realized"] += part * gain - part * PAPER_FEE
+        o["rem"] = 1.0 - PARTIAL_TP_RATIO
+        o["partial"] = True
+    if not o["be"] and gain >= BREAKEVEN_TRIGGER_PCT:
+        o["sl"] = o["entry"] * (1 + sgn * BREAKEVEN_BUFFER_PCT)
+        o["be"] = True
+    tp_dist = abs(o["tp"] - o["entry"]) / o["entry"] if o["tp"] else 1
+    if not o["step"] and tp_dist > STEP_TRIGGER_PCT + 0.002 and gain >= STEP_TRIGGER_PCT:
+        o["sl"] = o["entry"] * (1 + sgn * STEP_LOCK_PCT)
+        o["step"] = o["be"] = True
 
 
 def paper_loop():
@@ -1368,49 +1414,28 @@ def paper_loop():
             continue
         try:
             with _state_lock:
-                items = list(_paper()["open"].items())
-            for inst_id, o in items:
+                insts = {i for k in PAPER_ACCOUNTS for i in _paper(k)["open"]}
+            prices = {}
+            for inst_id in insts:
                 try:
-                    px = _executor.get_mark_price(inst_id)
+                    prices[inst_id] = _executor.get_mark_price(inst_id)
                 except Exception:  # noqa: BLE001
-                    continue
-                sgn = 1 if o["side"] == "L" else -1
-                gain = sgn * (px - o["entry"]) / o["entry"]
-                with _state_lock:
-                    pp = _paper()
-                    if inst_id not in pp["open"]:
-                        continue
-                    # 손절 / 익절
-                    if sgn * (px - o["sl"]) <= 0:
-                        _paper_close(pp, inst_id, o, o["sl"], "손절" if not o["be"] else "본절·수익확보")
-                    elif o["tp"] and sgn * (px - o["tp"]) >= 0:
-                        _paper_close(pp, inst_id, o, o["tp"], "익절")
-                    else:
-                        ts_min = TIME_STOP_MIN.get(o["src"])
-                        if ts_min and not o["be"] and time.time() * 1000 - o["t"] >= ts_min * 60_000:
-                            _paper_close(pp, inst_id, o, px, "시간손절")
-                        else:
-                            if not o["partial"] and gain >= PARTIAL_TP_TRIGGER_PCT:
-                                part = o["qty_usd"] * PARTIAL_TP_RATIO
-                                o["realized"] += part * gain - part * PAPER_FEE
-                                o["rem"] = 1.0 - PARTIAL_TP_RATIO
-                                o["partial"] = True
-                            if not o["be"] and gain >= BREAKEVEN_TRIGGER_PCT:
-                                o["sl"] = o["entry"] * (1 + sgn * BREAKEVEN_BUFFER_PCT)
-                                o["be"] = True
-                            tp_dist = abs(o["tp"] - o["entry"]) / o["entry"] if o["tp"] else 1
-                            if not o["step"] and tp_dist > STEP_TRIGGER_PCT + 0.002 and gain >= STEP_TRIGGER_PCT:
-                                o["sl"] = o["entry"] * (1 + sgn * STEP_LOCK_PCT)
-                                o["step"] = o["be"] = True
-                    save_state(_state)
+                    pass
+            with _state_lock:
+                for k in PAPER_ACCOUNTS:
+                    pp = _paper(k)
+                    for inst_id, o in list(pp["open"].items()):
+                        if inst_id in prices:
+                            _paper_step(pp, inst_id, o, prices[inst_id])
+                save_state(_state)
         except Exception as ex:  # noqa: BLE001
             log.warning("모의 매매 루프 오류: %s", ex)
 
 
-def paper_stats() -> dict:
+def paper_stats(key: str = "vol200") -> dict:
     today = _today()
     with _state_lock:
-        pp = _paper()
+        pp = _paper(key)
         rows = list(pp["trades"])
         bal = pp["bal"]
         n_open = len(pp["open"])
@@ -1427,20 +1452,24 @@ def paper_stats() -> dict:
 
 
 def render_paper_card() -> str:
-    p = paper_stats()
-    c = "pos" if p["pnl"] > 0 else ("neg" if p["pnl"] < 0 else "zero")
-    ct = "pos" if p["today"] > 0 else ("neg" if p["today"] < 0 else "zero")
-    return (f'<div class="card"><div class="tiny" style="color:var(--muted);font-weight:700">'
-            f'🧪 모의 계좌 · 200만 달러 필터 (시작 {PAPER_START[5:10].replace("-", "/")} · {PAPER_BALANCE:,.0f})</div>'
-            f'<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:4px">'
-            f'<div style="font-size:24px;font-weight:800">{p["bal"]:,.2f}</div>'
-            f'<div style="text-align:right"><div class="{c}" style="font-weight:800">{p["pnl"]:+.2f}'
-            f' ({p["pnl"] / PAPER_BALANCE * 100:+.1f}%)</div>'
-            f'<div class="tiny">오늘 <b class="{ct}">{p["today"]:+.2f}</b></div></div></div>'
-            f'<div class="tiny" style="margin-top:6px">거래 {p["n"]}번 · ✅ {p["win"]} / ➖ {p["be"]} / 🛑 {p["loss"]}'
-            f' · 승률 {p["rate"]:.0f}% · 열린 모의 포지션 {p["open"]}개 (증거금 {p["used"]:.0f})</div>'
-            f'<div class="tiny" style="color:var(--muted);margin-top:4px">거래대금 200만 달러 이상 코인에 뜬 신호만 가상 잔고 '
-            f'{PAPER_BALANCE:.0f}으로 따로 진입해요. 크기·익절·손절은 실제 매매와 같고, 수수료도 빼요. 돈은 안 움직여요.</div></div>')
+    out = ""
+    for key, cfg in PAPER_ACCOUNTS.items():
+        p = paper_stats(key)
+        c = "pos" if p["pnl"] > 0 else ("neg" if p["pnl"] < 0 else "zero")
+        ct = "pos" if p["today"] > 0 else ("neg" if p["today"] < 0 else "zero")
+        desc = ("실제로 켜진 신호 중 거래대금 200만 달러 이상만 따로 진입" if key == "vol200"
+                else "실제 진입은 꺼두고, 켰을 때와 같은 조건(100만 달러 이상)으로 가상 진입 — 성적이 돌아오면 다시 켜요")
+        out += (f'<div class="card"><div class="tiny" style="color:var(--muted);font-weight:700">'
+                f'🧪 모의 · {html.escape(cfg["title"])} (시작 {cfg["start"][5:10].replace("-", "/")} · {PAPER_BALANCE:,.0f})</div>'
+                f'<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:4px">'
+                f'<div style="font-size:24px;font-weight:800">{p["bal"]:,.2f}</div>'
+                f'<div style="text-align:right"><div class="{c}" style="font-weight:800">{p["pnl"]:+.2f}'
+                f' ({p["pnl"] / PAPER_BALANCE * 100:+.1f}%)</div>'
+                f'<div class="tiny">오늘 <b class="{ct}">{p["today"]:+.2f}</b></div></div></div>'
+                f'<div class="tiny" style="margin-top:6px">거래 {p["n"]}번 · ✅ {p["win"]} / ➖ {p["be"]} / 🛑 {p["loss"]}'
+                f' · 승률 {p["rate"]:.0f}% · 열린 모의 포지션 {p["open"]}개</div>'
+                f'<div class="tiny" style="color:var(--muted);margin-top:4px">{desc}. 수수료 반영, 돈은 안 움직여요.</div></div>')
+    return out
 
 
 VOL_COMPARE_LEVELS = [(1_000_000, "100만 달러 이상 (지금 설정)"),
@@ -2244,6 +2273,9 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
             float(margin or MARGIN_USDT), int(_pf or leverage)), daemon=True).start()
     except Exception:  # noqa: BLE001
         pass
+    if source in REAL_DISABLED_SOURCES:
+        log.info("%s 실제 진입 꺼짐 — %s %s 는 모의로만", source, inst_id, side)
+        return
     if side == "L" and not LONG_ENTRY_ENABLED:
         log.info("롱 진입 꺼짐 — %s %s 롱 신호 무시", source, inst_id)
         return
