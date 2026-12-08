@@ -134,7 +134,7 @@ STATS_EXCLUDE_SOURCES = {"클러스터"}
 MANAGE_ENABLED = True
 MANAGE_POLL_SECONDS = 3            # 3초마다 포지션 확인
 # 시간 손절: 이 시간(분) 안에 본절(+1.2%)까지도 못 가면 그 가격에 정리 (신호 이름: 분)
-TIME_STOP_MIN: dict = {"오라클 저항": 360}   # 오라클 저항 6시간
+TIME_STOP_MIN: dict = {"오라클 저항": 360, "오라클 지지": 360}   # 오라클 저항 6시간
 
 # 1) 본절 손절: 가격이 +1.0% 유리하게 가면 손절을 진입가 근처로 올림
 BREAKEVEN_TRIGGER_PCT = 0.012     # 분할 익절과 같은 시점(+1.2%)에 본절로
@@ -229,6 +229,18 @@ SCREENER_RULES = {
         "leverage": 3,              # 아래 % 는 3배 기준 (실제 5배로 들어가도 가격 기준 거리는 그대로)
         "tp_pct": 0.09,             # 가격 -3.0% 에서 익절 (숏)
         "sl_pct": 0.075,            # 가격 +2.5% 에서 손절 (1.67%와 3.5%의 중간)
+    },
+    "오라클 지지": {
+        "find": "oracle",           # 오라클 선 닿음 (oracle_touch)
+        "id": None,
+        "kinds": {"l3s", "s4s"},    # 3차 지지선(l3s) · 보조 4차 지지선(s4s) 닿음 → 롱
+        "tf": "5m",
+        "symbols": None,            # 전 종목
+        "max_age_sec": 180,         # 뜬 지 3분 이내만
+        "margin": 100,              # 증거금 100 USDT 고정 (실제 5배 → 포지션 500). 손절(2.5%) 1번 약 -12.5
+        "leverage": 3,              # 아래 % 는 3배 기준 (실제 5배로 들어가도 가격 기준 거리는 그대로)
+        "tp_pct": 0.09,             # 가격 +3.0% 에서 익절 (롱)
+        "sl_pct": 0.075,            # 가격 -2.5% 에서 손절
     },
 }
 
@@ -2698,6 +2710,11 @@ def screener_poll_loop():
 
                     log.info("스크리너 %s 새 종목: %s %s | 원본=%s", name, symbol, side,
                              json.dumps(it, ensure_ascii=False)[:400])
+                    _k = str(it.get("kind", "")).lower()
+                    if rule.get("find") == "oracle" and _k in ("l3s", "s4s"):
+                        side = "long"     # 지지선 닿음 → 롱
+                    elif rule.get("find") == "oracle" and _k in ("l3r", "s4r"):
+                        side = "short"    # 저항선 닿음 → 숏
                     if rule.get("kinds") and str(it.get("kind", "")).lower() not in rule["kinds"]:
                         log.info("스크리너 %s: %s kind=%s 라 진입 안 함", name, symbol, it.get("kind"))
                         continue
