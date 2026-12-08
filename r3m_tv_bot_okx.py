@@ -1394,6 +1394,7 @@ def _paper_close(pp: dict, inst_id: str, o: dict, px: float, why: str) -> None:
 def _paper_step(pp: dict, inst_id: str, o: dict, px: float) -> None:
     sgn = 1 if o["side"] == "L" else -1
     gain = sgn * (px - o["entry"]) / o["entry"]
+    o["last"] = px
     if sgn * (px - o["sl"]) <= 0:
         _paper_close(pp, inst_id, o, o["sl"], "손절" if not o["be"] else "본절·수익확보")
         return
@@ -1478,7 +1479,62 @@ def render_paper_card() -> str:
                 f'<div class="tiny">오늘 <b class="{ct}">{p["today"]:+.2f}</b></div></div></div>'
                 f'<div class="tiny" style="margin-top:6px">거래 {p["n"]}번 · ✅ {p["win"]} / ➖ {p["be"]} / 🛑 {p["loss"]}'
                 f' · 승률 {p["rate"]:.0f}% · 열린 모의 포지션 {p["open"]}개</div>'
-                f'<div class="tiny" style="color:var(--muted);margin-top:4px">{desc}. 수수료 반영, 돈은 안 움직여요.</div></div>')
+                f'<div class="tiny" style="color:var(--muted);margin-top:4px">{desc}. 수수료 반영, 돈은 안 움직여요.</div>'
+                f'{render_paper_positions(key)}</div>')
+    return out
+
+
+def render_paper_positions(key: str) -> str:
+    """모의 계좌의 진행 중 포지션과 최근 종료 거래"""
+    with _state_lock:
+        pp = _paper(key)
+        opens = [(i, dict(o)) for i, o in pp["open"].items()]
+        closed = list(pp["trades"])[-10:][::-1]
+
+    def cls(v):
+        return "pos" if v > 0 else ("neg" if v < 0 else "zero")
+
+    def fp(v):
+        return f"{v:,.6g}" if v is not None else "-"
+    th = 'style="padding:4px 6px;color:var(--muted);font-size:11px;font-weight:600;text-align:right;white-space:nowrap"'
+    td = 'style="padding:5px 6px;text-align:right;white-space:nowrap"'
+    out = '<div style="margin-top:10px;font-size:12px;font-weight:700">📌 진행 중인 모의 포지션</div>'
+    if opens:
+        rows = ""
+        for inst, o in sorted(opens, key=lambda x: -x[1].get("t", 0)):
+            sgn = 1 if o["side"] == "L" else -1
+            last = o.get("last") or o["entry"]
+            mv = sgn * (last - o["entry"]) / o["entry"]
+            upl = o.get("realized", 0) + o["qty_usd"] * o.get("rem", 1) * mv
+            st = "단계손절" if o.get("step") else ("절반익절·본절" if o.get("partial") else ("본절" if o.get("be") else "진행"))
+            side = '<b class="pos">롱</b>' if o["side"] == "L" else '<b class="neg">숏</b>'
+            tm = datetime.fromtimestamp(o.get("t", 0) / 1000, KST).strftime("%m/%d %H:%M")
+            rows += (f'<tr><td {td.replace("right", "left")}><b>{html.escape(inst.replace("-USDT-SWAP", ""))}</b></td>'
+                     f'<td {td}>{side}</td><td {td}>{fp(o["entry"])}</td><td {td}>{fp(last)}</td>'
+                     f'<td {td} class="{cls(mv)}">{mv * 100:+.2f}%</td><td {td} class="{cls(upl)}">{upl:+.2f}</td>'
+                     f'<td {td}>{fp(o.get("tp"))}</td><td {td}>{fp(o.get("sl"))}</td><td {td}>{st}</td><td {td}>{tm}</td></tr>')
+        out += (f'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">'
+                f'<thead><tr><th {th.replace("right", "left")}>종목</th><th {th}>방향</th><th {th}>진입가</th><th {th}>현재가</th>'
+                f'<th {th}>변동</th><th {th}>손익(USDT)</th><th {th}>익절가</th><th {th}>손절가</th><th {th}>상태</th>'
+                f'<th {th}>진입</th></tr></thead><tbody>{rows}</tbody></table></div>')
+    else:
+        out += '<div class="tiny" style="color:var(--muted)">지금 진행 중인 모의 포지션이 없어요.</div>'
+    out += '<div style="margin-top:10px;font-size:12px;font-weight:700">🧾 최근 끝난 모의 거래</div>'
+    if closed:
+        kind_ko = {"win": "✅ 익절", "be": "➖ 본절", "loss": "🛑 손절"}
+        rows = ""
+        for t in closed:
+            side = '<b class="pos">롱</b>' if t["side"] == "L" else '<b class="neg">숏</b>'
+            tm = datetime.fromtimestamp(t.get("t", 0) / 1000, KST).strftime("%m/%d %H:%M")
+            rows += (f'<tr><td {td.replace("right", "left")}><b>{html.escape(t["inst"].replace("-USDT-SWAP", ""))}</b></td>'
+                     f'<td {td}>{side}</td><td {td}>{kind_ko.get(t.get("kind"), "")}</td>'
+                     f'<td {td}>{html.escape(t.get("why", ""))}</td>'
+                     f'<td {td} class="{cls(t["pnl"])}">{t["pnl"]:+.2f}</td><td {td}>{tm}</td></tr>')
+        out += (f'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">'
+                f'<thead><tr><th {th.replace("right", "left")}>종목</th><th {th}>방향</th><th {th}>결과</th><th {th}>이유</th>'
+                f'<th {th}>손익</th><th {th}>종료</th></tr></thead><tbody>{rows}</tbody></table></div>')
+    else:
+        out += '<div class="tiny" style="color:var(--muted)">아직 끝난 모의 거래가 없어요.</div>'
     return out
 
 
