@@ -1319,17 +1319,16 @@ REAL_DISABLED_SOURCES = {"아트로포스"}   # 12/8 성적 부진(6승 12패, -
 
 # 모의 계좌들 (key: 이름, 시작 시각, 받는 신호, 최소 거래대금). 시작 시각을 바꾸면 그 계좌가 새로 시작
 PAPER_ACCOUNTS = {
-    "vol200": {"title": "200만 달러 필터", "start": "2026-12-08 21:00", "min_vol": 2_000_000,
-               "sources": None, "exclude": {"아트로포스"}},          # 실제로 켜진 신호를 200만 필터로
     "atropos": {"title": "아트로포스 (실제 꺼짐)", "start": "2026-12-08 21:10", "min_vol": 1_000_000,
                 "sources": {"아트로포스"}, "exclude": set()},        # 실제로 켰을 때와 같은 조건
 }
-PAPER_START = PAPER_ACCOUNTS["vol200"]["start"]   # (예전 이름 호환)
 
 
-def _paper(key: str = "vol200") -> dict:
+def _paper(key: str = "atropos") -> dict:
     cfg = PAPER_ACCOUNTS[key]
     allp = _state.setdefault("paper_accts", {})
+    for _old in [k for k in allp if k not in PAPER_ACCOUNTS]:
+        allp.pop(_old, None)   # 지운 모의 계좌 정리
     pp = allp.setdefault(key, {})
     if pp.get("start") != cfg["start"]:
         pp.clear()
@@ -1444,7 +1443,7 @@ def paper_loop():
             log.warning("모의 매매 루프 오류: %s", ex)
 
 
-def paper_stats(key: str = "vol200") -> dict:
+def paper_stats(key: str = "atropos") -> dict:
     today = _today()
     with _state_lock:
         pp = _paper(key)
@@ -1469,8 +1468,7 @@ def render_paper_card() -> str:
         p = paper_stats(key)
         c = "pos" if p["pnl"] > 0 else ("neg" if p["pnl"] < 0 else "zero")
         ct = "pos" if p["today"] > 0 else ("neg" if p["today"] < 0 else "zero")
-        desc = ("실제로 켜진 신호 중 거래대금 200만 달러 이상만 따로 진입" if key == "vol200"
-                else "실제 진입은 꺼두고, 켰을 때와 같은 조건(100만 달러 이상)으로 가상 진입 — 성적이 돌아오면 다시 켜요")
+        desc = "실제 진입은 꺼두고, 켰을 때와 같은 조건(100만 달러 이상)으로 가상 진입 — 성적이 돌아오면 다시 켜요"
         out += (f'<div class="card"><div class="tiny" style="color:var(--muted);font-weight:700">'
                 f'🧪 모의 · {html.escape(cfg["title"])} (시작 {cfg["start"][5:10].replace("-", "/")} · {PAPER_BALANCE:,.0f})</div>'
                 f'<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:4px">'
@@ -1699,7 +1697,6 @@ def render_report_html() -> bytes:
     if not tl:
         tl = '<div class="empty">아직 거래가 없어요</div>'
 
-    volcmp = render_vol_compare()
     paper = render_paper_card()
     page = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -1777,8 +1774,6 @@ footer{{text-align:center;font-size:11px;color:var(--muted);margin-top:18px}}
 {dcards}
 <h2>모의 매매</h2>
 {paper}
-<h2>거래대금별 성적 (모의 비교)</h2>
-{volcmp}
 <h2>최근 거래</h2>
 <div class="list">{tl}</div>
 <footer>봇 거래만 기록 · 수동 거래 제외 · 하루 기준 한국시간 0시<br><a href="{REPORT_PATH}/trades.csv" style="color:inherit">📥 전체 거래 기록 엑셀(CSV) 받기</a></footer>
