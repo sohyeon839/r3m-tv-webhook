@@ -123,7 +123,7 @@ MAX_SAME_SIDE = 0         # 0 = 같은 방향 개수 제한 없음
 SYMBOL_MAX_STACK_OVERRIDE = {}
 # 누적 성적 집계 시작 시각 (한국시간). 이 시각 이후 봇이 진입한 거래만 집계해요.
 # 새로 처음부터 세고 싶으면 이 값을 바꾸세요.
-STATS_START_KST = "2026-12-07 00:00"   # 12/7 0시부터 누적 성적 새로 시작 (자동매매 500으로)
+STATS_START_KST = "2026-12-08 00:00"   # 12/8 0시부터 누적 성적 새로 시작 (자동매매 500으로)
 
 # 누적 성적에서 빼버릴 신호 (기록을 지우고 합계에서도 뺌)
 STATS_EXCLUDE_SOURCES = {"클러스터"}
@@ -838,7 +838,7 @@ def sync_transfers() -> None:
 BACKFILL_DATES: list = []   # 지난 날짜 다시 계산 안 함
 
 # 이 날짜 이전 기록지·거래 기록은 지움 (11/24부터 새로 기록, 자동매매만 1000으로 다시 시작)
-JOURNAL_START = "2026-12-07"
+JOURNAL_START = "2026-12-08"
 STARTING_BALANCE = 500.0   # 기록 시작할 때 잔고 (기록지 맨 위에 표시)
 
 
@@ -852,7 +852,7 @@ def purge_old_journal() -> None:
 
 # 하루 기록 지우기 (한 번만 실행): 이 날짜에 봇이 켜지기 전까지 한 거래를 기록지·누적 성적·오늘 한도에서 지움
 # → 그날 0시처럼 다시 시작. 다시 쓰려면 날짜와 id를 바꾸면 돼요.
-WIPE_DAY = {"date": "2026-12-06", "id": "wipe-1206"}
+WIPE_DAY = {"date": "2026-12-08", "id": "wipe-1208"}
 
 
 # '지움' 표시된 거래를 CSV에서도 완전히 삭제 (한 번만 실행, 이 날짜만)
@@ -1298,7 +1298,7 @@ REPORT_ICON_64 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeA
 #  - 수수료는 한 번 사고팔 때 포지션의 0.05%씩 빼서 현실에 가깝게
 PAPER_ENABLED = True
 PAPER_MIN_VOL = 2_000_000
-PAPER_START = "2026-12-07 08:35"   # 시작 시각 (한국시간) — 바꾸면 모의 계좌가 새로 시작
+PAPER_START = "2026-12-08 21:00"   # 시작 시각 (한국시간) — 바꾸면 모의 계좌가 새로 시작
 PAPER_BALANCE = 500.0
 PAPER_FEE = 0.0005
 PAPER_POLL_SEC = 5
@@ -2084,7 +2084,7 @@ def sync_positions_from_exchange() -> None:
 
 # ----------------------------------------------------------------------------
 # 비트코인 급변동 필터: BTC가 크게 흔들릴 때는 알트 신호(아트로포스·오라클) 진입을 잠시 멈춤
-BTC_GUARD_ENABLED = False   # 꺼짐: BTC가 흔들려도 신호 뜨면 진입 (켜려면 True)
+BTC_GUARD_ENABLED = True    # 켜짐: BTC가 크게 흔들리면 신규 진입 잠시 멈춤
 BTC_GUARD_INST = "BTC-USDT-SWAP"
 BTC_GUARD_MOVE_PCT = 0.015     # 15분 안에 BTC ±1.5% 이상 → 급등이면 숏 멈춤, 급락이면 롱 멈춤
 BTC_GUARD_RANGE_PCT = 0.012    # 5분봉 하나의 위아래 폭이 1.2% 이상 → 롱·숏 모두 멈춤 (흔들기)
