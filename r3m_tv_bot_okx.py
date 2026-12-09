@@ -1317,11 +1317,11 @@ PAPER_POLL_SEC = 5
 PAPER_BALANCE = 500.0
 
 # 실제 진입은 끄고 모의로만 따라가는 신호
-REAL_DISABLED_SOURCES: set = set()   # 비어 있으면 전부 실제 진입 (아트로포스 12/9 다시 켬)
+REAL_DISABLED_SOURCES = {"아트로포스"}   # 12/9 다시 모의로만 (실제 진입은 오라클 저항·지지 + BTC 클러스터)
 
 # 모의 계좌들 (key: 이름, 시작 시각, 받는 신호, 최소 거래대금). 시작 시각을 바꾸면 그 계좌가 새로 시작
 PAPER_ACCOUNTS = {
-    "atropos": {"title": "아트로포스 (모의로도 같이 기록)", "start": "2026-12-08 21:10", "min_vol": 1_000_000,
+    "atropos": {"title": "아트로포스 (실제 꺼짐)", "start": "2026-12-08 21:10", "min_vol": 1_000_000,
                 "sources": {"아트로포스"}, "exclude": set()},        # 실제로 켰을 때와 같은 조건
 }
 
