@@ -1225,6 +1225,8 @@ td.c1{position:sticky;left:36px;background:#fff;z-index:1}
 .h td{background:#f7f7f7;font-weight:600}
 .lbl{color:#555}
 .sel{outline:2px solid #217346;outline-offset:-2px}
+td.hl-cur{background:#fff3a3;font-weight:700;color:#222} td.hl-sl{background:#ffd3d3;font-weight:700;color:#b00000}
+.h td.hl-cur{background:#ffe866} .h td.hl-sl{background:#ffb3b3}
 .up{background:#e2efda!important;transition:background .1s} .dn{background:#fce4e4!important;transition:background .1s}
 td{transition:background .8s}
 .tabs{position:fixed;left:0;right:0;bottom:0;height:30px;background:#f3f3f3;border-top:1px solid #d6d6d6;display:flex;align-items:flex-end;padding-left:44px;font-size:12px}
@@ -1256,7 +1258,7 @@ function render(d){
   r.push(row(i++,[td("잔고(USDT)","lbl c1"),td(d.eq==null?"":num(d.eq),"n"),...E8]));
   r.push(row(i++,[td("건수","lbl c1"),td(String(d.items.length),"n"),...E8]));
   r.push(row(i++,Array(13).fill(td(""))));
-  r.push(row(i++,["종목","미실현(USDT)","수익률(%)","가격변동(%)","익절진행(%)","구분","출처","진입가","현재가","익절가","손절가","증거금","상태"].map((h,k)=>td(h,(k?"":"c1 ")+"c")),"h"));
+  r.push(row(i++,["종목","미실현(USDT)","수익률(%)","가격변동(%)","익절진행(%)","구분","출처","진입가","현재가","익절가","손절가","증거금","상태"].map((h,k)=>td(h,(k?"":"c1 ")+"c"+(k===8?" hl-cur":k===10?" hl-sl":""))),"h"));
   d.items.forEach(p=>{
     let prog="";
     if(p.tp&&p.avg&&p.mark){const m=p.side==="L"?(p.mark-p.avg):(p.avg-p.mark);prog=(m/Math.abs(p.tp-p.avg)*100).toFixed(0);}
@@ -1268,7 +1270,7 @@ function render(d){
       td(p.move==null?"":sgn(p.move),"n"+ng(p.move||0)),
       td(prog===""?"익절 미설정":prog,(prog===""?"c lbl":"n"+ng(Number(prog)||0))),
       td(p.side==="L"?"매수":"매도","c"),td(p.bot?(p.src||"자동"):"수동","c"),
-      td(px(p.avg),"n"),td(px(p.mark),"n"),td(px(p.tp),"n"),td(px(p.sl),"n"),
+      td(px(p.avg),"n"),td(px(p.mark),"n hl-cur"),td(px(p.tp),"n"),td(px(p.sl),"n hl-sl"),
       td(p.margin==null?"":num(p.margin,1),"n"),td(stt,"c")
     ]));
   });
