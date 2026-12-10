@@ -1317,12 +1317,14 @@ PAPER_POLL_SEC = 5
 PAPER_BALANCE = 500.0
 
 # 실제 진입은 끄고 모의로만 따라가는 신호
-REAL_DISABLED_SOURCES: set = set()   # 비어 있으면 전부 실제 진입 (아트로포스 12/10 다시 켬)
+REAL_DISABLED_SOURCES = {"오라클 저항", "오라클 지지"}   # 12/10 실제는 아트로포스만 (오라클은 모의로)
 
 # 모의 계좌들 (key: 이름, 시작 시각, 받는 신호, 최소 거래대금). 시작 시각을 바꾸면 그 계좌가 새로 시작
 PAPER_ACCOUNTS = {
-    "atropos": {"title": "아트로포스 (모의로도 같이 기록)", "start": "2026-12-08 21:10", "min_vol": 1_000_000,
+    "atropos": {"title": "아트로포스", "start": "2026-12-08 21:10", "min_vol": 1_000_000,
                 "sources": {"아트로포스"}, "exclude": set()},        # 실제로 켰을 때와 같은 조건
+    "oracle": {"title": "오라클 저항·지지", "start": "2026-12-10 18:15", "min_vol": 1_000_000,
+               "sources": {"오라클 저항", "오라클 지지"}, "exclude": set()},
 }
 
 
@@ -1471,9 +1473,10 @@ def render_paper_card() -> str:
         p = paper_stats(key)
         c = "pos" if p["pnl"] > 0 else ("neg" if p["pnl"] < 0 else "zero")
         ct = "pos" if p["today"] > 0 else ("neg" if p["today"] < 0 else "zero")
-        desc = ("실제 진입은 꺼두고, 켰을 때와 같은 조건(100만 달러 이상)으로 가상 진입 — 성적이 돌아오면 다시 켜요"
-                if "아트로포스" in REAL_DISABLED_SOURCES else
-                "실제 매매와 같은 신호를 가상 잔고로도 같이 따라가요 (실제가 손실 한도 등으로 건너뛴 신호까지 포함)")
+        off = bool((cfg["sources"] or set()) & REAL_DISABLED_SOURCES)
+        desc = ("실제 진입은 꺼두고, 켰을 때와 같은 조건(100만 달러 이상)으로 가상 진입 — 성적이 좋으면 다시 켜요"
+                if off else
+                "실제 매매와 같은 신호를 가상 잔고로도 같이 따라가요 (실제가 증거금 부족 등으로 건너뛴 신호까지 포함)")
         out += (f'<div class="card"><div class="tiny" style="color:var(--muted);font-weight:700">'
                 f'🧪 모의 · {html.escape(cfg["title"])} (시작 {cfg["start"][5:10].replace("-", "/")} · {PAPER_BALANCE:,.0f})</div>'
                 f'<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:4px">'
