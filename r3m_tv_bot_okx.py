@@ -126,7 +126,7 @@ SYMBOL_MAX_STACK_OVERRIDE = {}
 STATS_START_KST = "2026-12-08 00:00"   # 12/8 0시부터 누적 성적 새로 시작 (자동매매 500으로)
 
 # 누적 성적에서 빼버릴 신호 (기록을 지우고 합계에서도 뺌)
-STATS_EXCLUDE_SOURCES = {"클러스터"}
+STATS_EXCLUDE_SOURCES = {"클러스터", "오라클 저항", "오라클 지지"}   # 누적 성적(텔레그램)에서 뺄 신호
 
 # ----------------------------------------------------------------------------
 # 포지션 관리: 본절 손절 + 분할 익절 (모두 "가격 기준" %)
@@ -640,6 +640,17 @@ def purge_excluded_sources() -> None:
             st["pnl"] -= src.get("pnl", 0.0)
             log.info("누적 성적에서 %s 기록 삭제 (%d승 %d패, %+.2f USDT)",
                      name, src.get("win", 0), src.get("loss", 0), src.get("pnl", 0.0))
+    # 합계를 남은 신호별 기록으로 다시 맞춤 (최고·최저도 남은 거래로)
+    bs = st.get("by_source", {})
+    if bs:
+        st["win"] = sum(v.get("win", 0) for v in bs.values())
+        st["loss"] = sum(v.get("loss", 0) for v in bs.values())
+        st["pnl"] = sum(v.get("pnl", 0.0) for v in bs.values())
+        smin = _stats_start_ms()
+        rest = [float(t.get("pnl", 0.0)) for t in _state.get("trade_log", [])
+                if t.get("t", 0) >= smin and not t.get("wiped") and t.get("src") in bs]
+        if rest:
+            st["best"], st["worst"] = max(rest), min(rest)
     save_state(_state)
 
 
