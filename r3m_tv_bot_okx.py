@@ -2319,6 +2319,110 @@ def auto_margin() -> Optional[float]:
     return v
 
 
+# ----------------------------------------------------------------------------
+# 방향 필터 (아트로포스): 시장이 한쪽으로 쏠리면 반대 방향 진입을 막음
+#  ① BTC 추세: 1시간봉 EMA20·EMA50. 가격 < EMA50 이고 EMA20 < EMA50 → 하락 → 롱 막음 / 반대면 상승 → 숏 막음
+#  ② 연속 손절: 최근 3시간 안에 같은 방향이 3번 연속 손절 → 그 방향 3시간 막음
+DIR_FILTER_SOURCES = {"아트로포스"}
+TREND_FILTER_ENABLED = True
+TREND_INST = "BTC-USDT-SWAP"
+TREND_BAR = "1H"
+TREND_FAST, TREND_SLOW = 20, 50
+TREND_POLL_SEC = 300
+STREAK_FILTER_ENABLED = True
+STREAK_LOSSES = 3          # 연속 손절 횟수
+STREAK_WINDOW_MIN = 180    # 이 시간(분) 안에
+STREAK_BLOCK_MIN = 180     # 막는 시간(분)
+
+_trend = {"state": "flat", "px": None, "fast": None, "slow": None, "t": 0}
+
+
+def _ema(vals: list, n: int) -> float:
+    k = 2 / (n + 1)
+    e = sum(vals[:n]) / n
+    for v in vals[n:]:
+        e = v * k + e * (1 - k)
+    return e
+
+
+def trend_loop():
+    names = {"down": "📉 BTC 하락 추세 — 아트로포스 롱 멈춤, 숏만 진입",
+             "up": "📈 BTC 상승 추세 — 아트로포스 숏 멈춤, 롱만 진입",
+             "flat": "↔️ BTC 추세 애매 — 아트로포스 롱·숏 모두 진입"}
+    first = True
+    while True:
+        try:
+            if TREND_FILTER_ENABLED:
+                data = _executor._request("GET", "/api/v5/market/candles",
+                                          params={"instId": TREND_INST, "bar": TREND_BAR, "limit": "150"})
+                rows = data.get("data", []) or []
+                closes = [float(r[4]) for r in reversed(rows)]   # 오래된 것부터
+                if len(closes) >= TREND_SLOW + 10:
+                    fast, slow, px = _ema(closes, TREND_FAST), _ema(closes, TREND_SLOW), closes[-1]
+                    st = "down" if (px < slow and fast < slow) else ("up" if (px > slow and fast > slow) else "flat")
+                    prev = _trend["state"]
+                    _trend.update({"state": st, "px": px, "fast": fast, "slow": slow, "t": time.time()})
+                    if st != prev and not first:
+                        notify("🧭 방향 필터", f"{names[st]}\n(BTC {px:,.1f} · 1시간 평균선 20: {fast:,.1f} / 50: {slow:,.1f})")
+                    if first:
+                        log.info("BTC 추세 시작: %s (px %.1f, ema20 %.1f, ema50 %.1f)", st, px, fast, slow)
+                    first = False
+        except Exception as e:  # noqa: BLE001
+            log.warning("BTC 추세 조회 오류: %s", e)
+        time.sleep(TREND_POLL_SEC)
+
+
+def streak_after_close(source: str, side: Optional[str]) -> None:
+    """같은 방향 연속 손절 확인 → 막기 (sl_watch에서 거래 기록 직후 호출, _state_lock 잡은 상태)"""
+    if not STREAK_FILTER_ENABLED or source not in DIR_FILTER_SOURCES or side not in ("L", "S"):
+        return
+    now_ms = time.time() * 1000
+    recent = [t for t in _state.get("trade_log", [])
+              if t.get("src") == source and t.get("side") == side and not t.get("wiped")
+              and now_ms - t.get("t", 0) <= STREAK_WINDOW_MIN * 60_000]
+    last = recent[-STREAK_LOSSES:]
+    if len(last) == STREAK_LOSSES and all(t.get("kind") == "loss" for t in last):
+        blk = _state.setdefault("streak_block", {})
+        until = time.time() + STREAK_BLOCK_MIN * 60
+        if blk.get(side, 0) < time.time():
+            nm = "롱" if side == "L" else "숏"
+            threading.Thread(target=notify, args=("🧭 연속 손절 — 방향 멈춤",
+                             f"{source} {nm}이 {STREAK_WINDOW_MIN // 60}시간 안에 {STREAK_LOSSES}번 연속 손절이라\n"
+                             f"{STREAK_BLOCK_MIN // 60}시간 동안 {nm} 진입을 멈춰요 "
+                             f"(⏰ {datetime.fromtimestamp(until, KST).strftime('%H:%M')}에 다시 시작)."),
+                             daemon=True).start()
+        blk[side] = until
+
+
+def dir_filter_blocked(source: str, side: str) -> Optional[str]:
+    if source not in DIR_FILTER_SOURCES:
+        return None
+    nm = "롱" if side == "L" else "숏"
+    if STREAK_FILTER_ENABLED:
+        until = (_state.get("streak_block") or {}).get(side, 0)
+        if time.time() < until:
+            return (f"{nm} 연속 손절 {STREAK_LOSSES}번이라 멈춤 "
+                    f"(⏰ {datetime.fromtimestamp(until, KST).strftime('%H:%M')}에 다시 시작)")
+    if TREND_FILTER_ENABLED and time.time() - _trend.get("t", 0) < 3 * TREND_POLL_SEC:
+        if _trend["state"] == "down" and side == "L":
+            return "BTC 하락 추세라 롱 멈춤 (숏만 진입)"
+        if _trend["state"] == "up" and side == "S":
+            return "BTC 상승 추세라 숏 멈춤 (롱만 진입)"
+    return None
+
+
+def dir_filter_status() -> str:
+    parts = []
+    if TREND_FILTER_ENABLED and _trend.get("t"):
+        parts.append({"down": "📉 하락 추세 → 아트로포스 숏만", "up": "📈 상승 추세 → 아트로포스 롱만",
+                      "flat": "↔️ 추세 애매 → 롱·숏 모두"}[_trend["state"]])
+    for sd, nm in (("L", "롱"), ("S", "숏")):
+        until = (_state.get("streak_block") or {}).get(sd, 0)
+        if time.time() < until:
+            parts.append(f"{nm} 연속 손절로 {datetime.fromtimestamp(until, KST).strftime('%H:%M')}까지 멈춤")
+    return " / ".join(parts)
+
+
 # 신호가 왔는데 진입을 건너뛰면 텔레그램으로 이유 알림 (같은 종목·같은 이유는 10분에 한 번)
 SKIP_NOTIFY = True
 _skip_sent: dict = {}
@@ -2356,6 +2460,11 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
         pass
     if source in REAL_DISABLED_SOURCES:
         log.info("%s 실제 진입 꺼짐 — %s %s 는 모의로만", source, inst_id, side)
+        return
+    _dir = dir_filter_blocked(source, side)
+    if _dir:
+        log.info("%s %s 방향 필터로 스킵 — %s", source, inst_id, _dir)
+        notify_skip(inst_id, source, side, f"방향 필터: {_dir}")
         return
     if side == "L" and not LONG_ENTRY_ENABLED:
         log.info("롱 진입 꺼짐 — %s %s 롱 신호 무시", source, inst_id)
@@ -2983,6 +3092,9 @@ def heartbeat_loop():
             g = btc_guard_status()
             if g:
                 stopped += f"\n⚡ BTC 급변동으로 멈춤: {g} (더 흔들리면 늦어짐)"
+            dfs = dir_filter_status()
+            if dfs:
+                stopped += f"\n🧭 방향 필터: {dfs}"
             if loss_limit is not None:
                 room = loss_now + loss_limit
                 stopped = (f"\n🧯 오늘 멈춤 기준: 손익 -{loss_limit:.2f} USDT 되면 중지"
@@ -3198,6 +3310,10 @@ def sl_watch_loop():
                     close_kind = journal_record(inst_id, j_source, j_side, pnl,
                                                 kind=classify_close(gross, rows[0] if rows else None),
                                                 extra=extra)
+                    try:
+                        streak_after_close(j_source, j_side)
+                    except Exception as _e:  # noqa: BLE001
+                        log.warning("연속 손절 확인 오류: %s", _e)
                     maybe_notify_loss_limit()
                     if source:
                         record_cum_trade(source, pnl)
@@ -3327,6 +3443,7 @@ def main():
     threading.Thread(target=manage_positions_loop, daemon=True).start()
     threading.Thread(target=btc_guard_loop, daemon=True).start()
     threading.Thread(target=paper_loop, daemon=True).start()
+    threading.Thread(target=trend_loop, daemon=True).start()
     threading.Thread(target=daily_close_loop, daemon=True).start()
     log.info("매매 기록지: %s", report_url())
     log.info("실시간 포지션: %s", report_url().replace(REPORT_PATH, POSITIONS_PATH))
