@@ -2770,6 +2770,9 @@ def zetro_poll_loop():
                                     f"신호가 뜬 지 {age_sec:.0f}초 지남 (최대 {rule['max_age_sec']}초) · {tf}봉"
                                     if age_sec is not None else "신호 시각을 알 수 없음")
                     continue
+                if rule_name in FILTERED_SIGNAL_NOTIFY and rule_name not in REAL_DISABLED_SOURCES:
+                    threading.Thread(target=_check_filtered_later, args=(rule_name, symbol, side, dict(sig)),
+                                     daemon=True).start()
 
                 inst_id = normalize_symbol(symbol)
                 try:
@@ -2859,6 +2862,32 @@ def _screener_fetch(cond_id: str, tf: str) -> list:
     return resp.json().get("items", []) or []
 
 
+# 스크리너(봇 조건)에 안 잡힌 아트로포스 신호 알림: zetro 전체 신호에는 떴는데 봇 스크리너엔 없으면
+#  → 위험·주의 코인 / 힘 없는 장 / 노이즈 / 거래대금 조건에 걸려 빠진 것
+FILTERED_SIGNAL_NOTIFY = {"아트로포스"}
+_scr_recent: dict = {}   # (신호이름, 심볼) → 스크리너에서 본 시각
+
+
+def _check_filtered_later(name: str, symbol: str, side: str, sig: dict) -> None:
+    time.sleep(45)   # 스크리너는 15초마다 갱신 → 넉넉히 기다린 뒤 확인
+    key = (name, _plain_symbol(symbol))
+    if time.time() - _scr_recent.get(key, 0) < 600:
+        return   # 스크리너에도 떴음 (진입 여부는 기존 알림이 알려줌)
+    inst = normalize_symbol(symbol)
+    reason = "zetro 스크리너 조건에 걸려 빠짐 — 위험·주의 코인이거나 힘 없는 장/노이즈 필터"
+    try:
+        vol = _executor.get_24h_volume_usd(inst)
+        if vol < MIN_24H_VOLUME_USD:
+            reason = f"거래대금 부족 (24시간 ${vol:,.0f} < ${MIN_24H_VOLUME_USD:,.0f})"
+    except Exception:  # noqa: BLE001
+        reason = "OKX에 없는 종목이거나 거래대금 확인 실패"
+    flags = [f"{k}={sig[k]}" for k in ("risk", "caution", "warn", "warning", "level", "grade", "tag", "badge")
+             if sig.get(k) not in (None, "", False)]
+    if flags:
+        reason += f" ({', '.join(flags)})"
+    notify_skip(inst, name, "S" if side == "short" else "L", reason)
+
+
 def screener_poll_loop():
     resolve_screener_ids()
     with _state_lock:
@@ -2883,6 +2912,7 @@ def screener_poll_loop():
                         continue
                     seen.add(key)
                     new_keys.append(key)
+                    _scr_recent[(name, _plain_symbol(symbol))] = time.time()
                     if first_run[name]:
                         continue   # 봇 켤 때 이미 떠 있던 건 진입 안 함
 
