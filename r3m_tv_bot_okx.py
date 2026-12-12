@@ -930,7 +930,7 @@ def wipe_day_once() -> None:
                 src["pnl"] = src.get("pnl", 0.0) - pnl
                 if not src.get("win") and not src.get("loss"):
                     st["by_source"].pop(t.get("src") or "기타", None)
-        rest = [float(t.get("pnl", 0.0)) for t in _state["trade_log"]
+        rest = [float(t.get("pnl", 0.0)) for t in _state.get("trade_log", [])
                 if t.get("t", 0) >= smin and t.get("src") not in STATS_EXCLUDE_SOURCES and not t.get("wiped")]
         st["best"] = max(rest) if rest else None
         st["worst"] = min(rest) if rest else None
@@ -2720,6 +2720,7 @@ def zetro_poll_loop():
     while True:
         try:
             items = _zetro_fetch()
+            _feed["zetro_ok"] = time.time()
             if error_streak >= 3:
                 notify("✅ zetro 연결 복구", "신호 조회가 다시 정상 작동합니다.")
             error_streak = 0
@@ -2770,6 +2771,8 @@ def zetro_poll_loop():
                                     f"신호가 뜬 지 {age_sec:.0f}초 지남 (최대 {rule['max_age_sec']}초) · {tf}봉"
                                     if age_sec is not None else "신호 시각을 알 수 없음")
                     continue
+                if rule_name == "아트로포스":
+                    _feed_mark("atr_sig")
                 if rule_name in FILTERED_SIGNAL_NOTIFY and rule_name not in REAL_DISABLED_SOURCES:
                     threading.Thread(target=_check_filtered_later, args=(rule_name, symbol, side, dict(sig)),
                                      daemon=True).start()
@@ -2865,6 +2868,32 @@ def _screener_fetch(cond_id: str, tf: str) -> list:
 # 스크리너(봇 조건)에 안 잡힌 아트로포스 신호 알림: zetro 전체 신호에는 떴는데 봇 스크리너엔 없으면
 #  → 위험·주의 코인 / 힘 없는 장 / 노이즈 / 거래대금 조건에 걸려 빠진 것
 FILTERED_SIGNAL_NOTIFY = {"아트로포스"}
+# 신호 수신 상태 (정기 리포트에 표시): 최근 받은 시각들
+_feed = {"zetro_ok": 0.0, "scr_ok": 0.0, "atr_sig": [], "atr_scr": []}
+
+
+def _feed_mark(key: str) -> None:
+    lst = _feed[key]
+    lst.append(time.time())
+    cut = time.time() - 3600
+    while lst and lst[0] < cut:
+        lst.pop(0)
+
+
+def feed_status() -> str:
+    now = time.time()
+    def ago(t):
+        if not t:
+            return "없음"
+        m = int((now - t) / 60)
+        return "방금" if m < 1 else f"{m}분 전"
+    n_sig = sum(1 for t in _feed["atr_sig"] if now - t < 3600)
+    n_scr = sum(1 for t in _feed["atr_scr"] if now - t < 3600)
+    warn = ""
+    if not _feed["scr_ok"] or now - _feed["scr_ok"] > 300:
+        warn = " ⚠️ 스크리너 응답 없음 (zetro 키 확인 필요)"
+    return (f"📡 zetro 연결: 신호 {ago(_feed['zetro_ok'])} · 스크리너 {ago(_feed['scr_ok'])} 정상 응답{warn}\n"
+            f"    최근 1시간 아트로포스 5분봉 신호: 전체 {n_sig}개 → 봇 조건 통과 {n_scr}개")
 _scr_recent: dict = {}   # (신호이름, 심볼) → 스크리너에서 본 시각
 
 
@@ -2913,6 +2942,8 @@ def screener_poll_loop():
                     seen.add(key)
                     new_keys.append(key)
                     _scr_recent[(name, _plain_symbol(symbol))] = time.time()
+                    if name == "아트로포스" and not first_run[name]:
+                        _feed_mark("atr_scr")
                     if first_run[name]:
                         continue   # 봇 켤 때 이미 떠 있던 건 진입 안 함
 
@@ -2954,6 +2985,7 @@ def screener_poll_loop():
                         del seen_list[:-2000]
                         seen.intersection_update(seen_list)
                     save_state(_state)
+            _feed["scr_ok"] = time.time()
             if error_streak >= 3:
                 notify("✅ 스크리너 연결 복구", "스크리너 조회가 다시 정상 작동합니다.")
             error_streak = 0
@@ -3125,6 +3157,7 @@ def heartbeat_loop():
             dfs = dir_filter_status()
             if dfs:
                 stopped += f"\n🧭 방향 필터: {dfs}"
+            stopped += "\n" + feed_status()
             if loss_limit is not None:
                 room = loss_now + loss_limit
                 stopped = (f"\n🧯 오늘 멈춤 기준: 손익 -{loss_limit:.2f} USDT 되면 중지"
