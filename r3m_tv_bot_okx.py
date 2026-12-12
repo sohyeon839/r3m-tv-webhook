@@ -2324,12 +2324,12 @@ def auto_margin() -> Optional[float]:
 #  ① BTC 추세: 1시간봉 EMA20·EMA50. 가격 < EMA50 이고 EMA20 < EMA50 → 하락 → 롱 막음 / 반대면 상승 → 숏 막음
 #  ② 연속 손절: 최근 3시간 안에 같은 방향이 3번 연속 손절 → 그 방향 3시간 막음
 DIR_FILTER_SOURCES = {"아트로포스"}
-TREND_FILTER_ENABLED = True
+TREND_FILTER_ENABLED = False   # 꺼짐 (12/13 사용자 요청: 평소엔 다 진입)
 TREND_INST = "BTC-USDT-SWAP"
 TREND_BAR = "1H"
 TREND_FAST, TREND_SLOW = 20, 50
 TREND_POLL_SEC = 300
-STREAK_FILTER_ENABLED = True
+STREAK_FILTER_ENABLED = False  # 꺼짐
 STREAK_LOSSES = 3          # 연속 손절 횟수
 STREAK_WINDOW_MIN = 180    # 이 시간(분) 안에
 STREAK_BLOCK_MIN = 180     # 막는 시간(분)
@@ -2338,7 +2338,7 @@ _trend = {"state": "flat", "px": None, "fast": None, "slow": None, "t": 0}
 
 # ③ 횡보 흔들기 필터: BTC가 방향 없이 위아래로만 크게 흔들리면 아트로포스 롱·숏 모두 멈춤
 #    최근 2시간(5분봉 24개) 동안 위아래 폭은 큰데(≥ CHOP_RANGE_PCT) 실제로 간 거리는 작으면(효율 < CHOP_ER) 흔들기
-CHOP_FILTER_ENABLED = True
+CHOP_FILTER_ENABLED = False    # 꺼짐
 CHOP_BARS = 24
 CHOP_RANGE_PCT = 0.010     # 2시간 위아래 폭 1% 이상
 CHOP_ER = 0.25             # 효율(시작→끝 거리 ÷ 움직인 총거리)이 0.25 미만이면 방향 없음
