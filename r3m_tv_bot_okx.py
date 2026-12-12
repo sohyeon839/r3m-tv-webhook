@@ -2336,6 +2336,38 @@ STREAK_BLOCK_MIN = 180     # 막는 시간(분)
 
 _trend = {"state": "flat", "px": None, "fast": None, "slow": None, "t": 0}
 
+# ③ 횡보 흔들기 필터: BTC가 방향 없이 위아래로만 크게 흔들리면 아트로포스 롱·숏 모두 멈춤
+#    최근 2시간(5분봉 24개) 동안 위아래 폭은 큰데(≥ CHOP_RANGE_PCT) 실제로 간 거리는 작으면(효율 < CHOP_ER) 흔들기
+CHOP_FILTER_ENABLED = True
+CHOP_BARS = 24
+CHOP_RANGE_PCT = 0.010     # 2시간 위아래 폭 1% 이상
+CHOP_ER = 0.25             # 효율(시작→끝 거리 ÷ 움직인 총거리)이 0.25 미만이면 방향 없음
+_chop = {"on": False, "er": None, "rng": None, "t": 0}
+
+
+def chop_check() -> None:
+    data = _executor._request("GET", "/api/v5/market/candles",
+                              params={"instId": TREND_INST, "bar": "5m", "limit": str(CHOP_BARS + 1)})
+    rows = list(reversed(data.get("data", []) or []))[-CHOP_BARS:]
+    if len(rows) < CHOP_BARS:
+        return
+    closes = [float(r[4]) for r in rows]
+    hi, lo = max(float(r[2]) for r in rows), min(float(r[3]) for r in rows)
+    path = sum(abs(closes[i] - closes[i - 1]) for i in range(1, len(closes))) or 1e-9
+    er = abs(closes[-1] - closes[0]) / path
+    rng = (hi - lo) / closes[-1]
+    on = rng >= CHOP_RANGE_PCT and er < CHOP_ER
+    prev = _chop["on"]
+    _chop.update({"on": on, "er": er, "rng": rng, "t": time.time()})
+    if on != prev:
+        if on:
+            notify("🌀 BTC 횡보 흔들기 — 아트로포스 멈춤",
+                   f"최근 2시간 BTC가 위아래 {rng * 100:.2f}% 흔들렸는데 방향이 없어요 (효율 {er:.2f}).\n"
+                   f"아트로포스 롱·숏 모두 신규 진입을 멈춰요. 방향이 생기면 다시 시작해요 (5분마다 확인).")
+        else:
+            notify("✅ BTC 흔들기 끝 — 아트로포스 재개",
+                   f"BTC에 방향이 생겼어요 (위아래 {rng * 100:.2f}%, 효율 {er:.2f}). 아트로포스 진입을 다시 시작해요.")
+
 
 def _ema(vals: list, n: int) -> float:
     k = 2 / (n + 1)
@@ -2369,6 +2401,11 @@ def trend_loop():
                     first = False
         except Exception as e:  # noqa: BLE001
             log.warning("BTC 추세 조회 오류: %s", e)
+        if CHOP_FILTER_ENABLED:
+            try:
+                chop_check()
+            except Exception as e:  # noqa: BLE001
+                log.warning("BTC 흔들기 확인 오류: %s", e)
         time.sleep(TREND_POLL_SEC)
 
 
@@ -2403,6 +2440,8 @@ def dir_filter_blocked(source: str, side: str) -> Optional[str]:
         if time.time() < until:
             return (f"{nm} 연속 손절 {STREAK_LOSSES}번이라 멈춤 "
                     f"(⏰ {datetime.fromtimestamp(until, KST).strftime('%H:%M')}에 다시 시작)")
+    if CHOP_FILTER_ENABLED and _chop["on"] and time.time() - _chop.get("t", 0) < 3 * TREND_POLL_SEC:
+        return f"BTC 방향 없이 위아래로만 흔들리는 중 (2시간 폭 {_chop['rng'] * 100:.2f}%) — 롱·숏 모두 멈춤"
     if TREND_FILTER_ENABLED and time.time() - _trend.get("t", 0) < 3 * TREND_POLL_SEC:
         if _trend["state"] == "down" and side == "L":
             return "BTC 하락 추세라 롱 멈춤 (숏만 진입)"
@@ -2413,6 +2452,8 @@ def dir_filter_blocked(source: str, side: str) -> Optional[str]:
 
 def dir_filter_status() -> str:
     parts = []
+    if CHOP_FILTER_ENABLED and _chop["on"]:
+        parts.append("🌀 횡보 흔들기 → 아트로포스 멈춤")
     if TREND_FILTER_ENABLED and _trend.get("t"):
         parts.append({"down": "📉 하락 추세 → 아트로포스 숏만", "up": "📈 상승 추세 → 아트로포스 롱만",
                       "flat": "↔️ 추세 애매 → 롱·숏 모두"}[_trend["state"]])
