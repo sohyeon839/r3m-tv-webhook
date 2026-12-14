@@ -875,7 +875,7 @@ def purge_old_journal() -> None:
 
 # 하루 기록 지우기 (한 번만 실행): 이 날짜에 봇이 켜지기 전까지 한 거래를 기록지·누적 성적·오늘 한도에서 지움
 # → 그날 0시처럼 다시 시작. 다시 쓰려면 날짜와 id를 바꾸면 돼요.
-WIPE_DAY = {"date": "2026-12-15", "id": "wipe-1215"}
+WIPE_DAY = {"date": "2026-12-15", "id": "wipe-1215b"}
 
 
 # '지움' 표시된 거래를 CSV에서도 완전히 삭제 (한 번만 실행, 이 날짜만)
@@ -2363,7 +2363,7 @@ def auto_margin() -> Optional[float]:
 #  ① BTC 추세: 1시간봉 EMA20·EMA50. 가격 < EMA50 이고 EMA20 < EMA50 → 하락 → 롱 막음 / 반대면 상승 → 숏 막음
 #  ② 연속 손절: 최근 3시간 안에 같은 방향이 3번 연속 손절 → 그 방향 3시간 막음
 DIR_FILTER_SOURCES = {"아트로포스"}
-TREND_FILTER_ENABLED = False   # 꺼짐 (12/13 사용자 요청: 평소엔 다 진입)
+TREND_FILTER_ENABLED = True    # 켜짐: BTC 1시간 방향대로만 아트로포스 진입 (12/15)
 TREND_INST = "BTC-USDT-SWAP"
 TREND_BAR = "1H"
 TREND_FAST, TREND_SLOW = 20, 50
