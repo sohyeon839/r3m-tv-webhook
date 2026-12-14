@@ -1609,6 +1609,41 @@ def render_vol_compare() -> str:
             '200만·300만은 그 기준이었다면 들어갔을 거래만 골라서 계산한 모의 성적이에요 (BTC 클러스터 제외).</div></div>')
 
 
+_BOOT_TS = time.time()
+
+
+def public_status() -> dict:
+    """봇이 살아 있는지·멈춤 상태만 (잔고·종목 같은 개인 정보 없음). 주소: /status"""
+    now = time.time()
+    def ago(t):
+        return None if not t else round((now - t) / 60, 1)
+    try:
+        with _state_lock:
+            loss_now, loss_limit = daily_loss_info()
+            stopped = check_daily_sl_limit()
+            n_bot = sum(1 for v in _state.get("positions", {}).values()
+                        if v and not v[0].get("manual") and v[0].get("tp_px"))
+    except Exception:  # noqa: BLE001
+        loss_now, loss_limit, stopped, n_bot = None, None, None, None
+    return {
+        "봇": "켜짐",
+        "켜진지_분": round((now - _BOOT_TS) / 60, 1),
+        "버전": (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "")[:7],
+        "오늘_손실한도_도달": stopped,
+        "오늘_손익_한도기준": None if loss_now is None else round(loss_now, 2),
+        "한도": loss_limit,
+        "BTC_급변동_멈춤": btc_guard_status() or "없음",
+        "방향_필터": dir_filter_status() or "꺼짐/없음",
+        "진입_멈춤_설정": paused_until() or "없음",
+        "실제_진입_꺼진_신호": sorted(REAL_DISABLED_SOURCES),
+        "zetro_신호_마지막응답_분전": ago(_feed.get("zetro_ok")),
+        "스크리너_마지막응답_분전": ago(_feed.get("scr_ok")),
+        "최근1시간_아트로포스_신호": sum(1 for t in _feed["atr_sig"] if now - t < 3600),
+        "최근1시간_봇조건통과": sum(1 for t in _feed["atr_scr"] if now - t < 3600),
+        "열린_봇포지션_수": n_bot,
+    }
+
+
 def render_report_html() -> bytes:
     with _state_lock:
         journal = {k: v for k, v in json.loads(json.dumps(_state.get("journal", {}))).items()
@@ -3548,6 +3583,8 @@ class HealthHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
+        elif path_only == "/status":
+            body, ctype = json.dumps(public_status(), ensure_ascii=False, indent=1).encode("utf-8"), "application/json; charset=utf-8"
         elif path_only == REPORT_PATH + "/trades.csv":
             body, ctype = trades_csv(), "text/csv; charset=utf-8"
         elif path_only == REPORT_PATH + "/icon.png":
