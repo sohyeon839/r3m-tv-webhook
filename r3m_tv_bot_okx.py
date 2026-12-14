@@ -1334,8 +1334,6 @@ REAL_DISABLED_SOURCES = {"오라클 저항", "오라클 지지"}   # 12/10 실�
 PAPER_ACCOUNTS = {
     "atropos": {"title": "아트로포스", "start": "2026-12-08 21:10", "min_vol": 1_000_000,
                 "sources": {"아트로포스"}, "exclude": set()},        # 실제로 켰을 때와 같은 조건
-    "oracle": {"title": "오라클 저항·지지", "start": "2026-12-10 18:15", "min_vol": 1_000_000,
-               "sources": {"오라클 저항", "오라클 지지"}, "exclude": set()},
     "confluence": {"title": "급락매수다이아 + 클러스터 겹침 (롱)", "start": "2026-12-14 21:10", "min_vol": 1_000_000,
                    "sources": {"다이아+클러스터"}, "exclude": set()},
 }
