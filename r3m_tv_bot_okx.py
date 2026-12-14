@@ -1336,6 +1336,8 @@ PAPER_ACCOUNTS = {
                 "sources": {"아트로포스"}, "exclude": set()},        # 실제로 켰을 때와 같은 조건
     "oracle": {"title": "오라클 저항·지지", "start": "2026-12-10 18:15", "min_vol": 1_000_000,
                "sources": {"오라클 저항", "오라클 지지"}, "exclude": set()},
+    "confluence": {"title": "급락매수다이아 + 클러스터 겹침 (롱)", "start": "2026-12-14 21:10", "min_vol": 1_000_000,
+                   "sources": {"다이아+클러스터"}, "exclude": set()},
 }
 
 
@@ -2747,6 +2749,62 @@ def zetro_log_types() -> None:
         log.info("zetro 신호 종류 목록 조회 실패(무시): %s", e)
 
 
+# 🔎 겹침 신호 찾기: 같은 코인에 급락매수다이아(diamond blue)와 클러스터(cluster_touch)가 30분 안에 같이 뜨면
+#   텔레그램 알림 + 모의 계좌(롱, 100×5배, 익절 3% / 손절 2.5%)로 따라가서 승률 확인. 실제 진입은 안 함
+CONFLUENCE_ENABLED = True
+CONFLUENCE_WINDOW_SEC = 1800
+CONFLUENCE_TFS = {"5m", "15m"}
+CONFLUENCE_TP_PX, CONFLUENCE_SL_PX = 0.03, 0.025
+_conf: dict = {}
+
+
+def confluence_feed(sig: dict, first_run: bool) -> None:
+    if not CONFLUENCE_ENABLED:
+        return
+    t = str(sig.get("type", "")).lower()
+    k = str(sig.get("kind", "")).lower()
+    tf = str(sig.get("tf", "")).lower()
+    if tf not in CONFLUENCE_TFS:
+        return
+    if t == "diamond" and k == "blue":
+        part = "dia"
+    elif t == "cluster_touch" and k in ("sup", "res"):
+        part = "cl"
+    else:
+        return
+    sym = _plain_symbol(sig.get("symbol", ""))
+    at = (sig.get("at") or time.time() * 1000) / 1000
+    d = _conf.setdefault(sym, {})
+    d[part] = {"at": at, "tf": tf, "kind": k}
+    for s_ in [x for x, v in _conf.items() if all(time.time() - p["at"] > 2 * CONFLUENCE_WINDOW_SEC
+                                                 for kk, p in v.items() if kk in ("dia", "cl"))]:
+        _conf.pop(s_, None)
+    if first_run or "dia" not in d or "cl" not in d:
+        return
+    if abs(d["dia"]["at"] - d["cl"]["at"]) > CONFLUENCE_WINDOW_SEC:
+        return
+    pair_id = f'{d["dia"]["at"]:.0f}|{d["cl"]["at"]:.0f}'
+    if d.get("notified") == pair_id:
+        return
+    d["notified"] = pair_id
+    cl_ko = "지지 닿음 (롱과 같은 방향 ✅)" if d["cl"]["kind"] == "sup" else "저항 닿음 (롱과 반대 ⚠️)"
+    def hm(x):
+        return datetime.fromtimestamp(x, KST).strftime("%H:%M")
+    with _state_lock:
+        lst = _state.setdefault("confluence_log", [])
+        lst.append({"t": int(time.time() * 1000), "sym": sym, "dia": d["dia"], "cl": d["cl"]})
+        del lst[:-500]
+        save_state(_state)
+    notify("🔎 겹침 신호 (모의로 추적)",
+           f"📊 {sym.replace('USDT', '')}\n"
+           f"💎 급락매수다이아 {d['dia']['tf']} · {hm(d['dia']['at'])}\n"
+           f"🧱 클러스터 {d['cl']['tf']} · {hm(d['cl']['at'])} · {cl_ko}\n"
+           f"실제 진입은 안 하고 모의 계좌(롱)로 승률을 모아요.")
+    lev = LONG_LEVERAGE or 5
+    threading.Thread(target=paper_open, args=(normalize_symbol(sym), "L", "다이아+클러스터",
+                     CONFLUENCE_TP_PX, CONFLUENCE_SL_PX, float(MARGIN_USDT), int(lev)), daemon=True).start()
+
+
 def zetro_poll_loop():
     zetro_log_types()
     with _state_lock:
@@ -2774,6 +2832,10 @@ def zetro_poll_loop():
                     continue   # 같은 신호로 두 번 진입 안 함
                 seen.add(key)
                 new_keys.append(key)
+                try:
+                    confluence_feed(sig, first_run)
+                except Exception as _e:  # noqa: BLE001
+                    log.warning("겹침 신호 확인 오류: %s", _e)
 
                 if first_run:
                     continue
