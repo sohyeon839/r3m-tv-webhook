@@ -1641,6 +1641,8 @@ def public_status() -> dict:
         "최근1시간_아트로포스_신호": sum(1 for t in _feed["atr_sig"] if now - t < 3600),
         "최근1시간_봇조건통과": sum(1 for t in _feed["atr_scr"] if now - t < 3600),
         "열린_봇포지션_수": n_bot,
+        "zetro_신호종류_목록": _zetro_types.get("data"),
+        "최근_받은_신호종류(type|kind|tf)": dict(sorted(_recent_types.items())[-60:]),
     }
 
 
@@ -2772,12 +2774,20 @@ def _zetro_fetch() -> list:
     return resp.json().get("items", []) or []
 
 
+_zetro_types: dict = {"data": None}
+_recent_types: dict = {}   # 최근 받은 신호 type|kind → 마지막 본 시각·예시 종목
+
+
 def zetro_log_types() -> None:
     """시작할 때 zetro 신호 종류 목록을 한 번 받아서 로그에 남김 (type 이름 확인용)."""
     try:
         resp = requests.get(ZETRO_SIGNALS_URL.replace("/signals", "/types"),
                             headers={"Authorization": f"Bearer {ZETRO_API_KEY}"}, timeout=10)
         log.info("zetro 신호 종류 목록(%s): %s", resp.status_code, resp.text[:3000])
+        try:
+            _zetro_types["data"] = resp.json()
+        except Exception:  # noqa: BLE001
+            _zetro_types["data"] = resp.text[:3000]
     except Exception as e:  # noqa: BLE001
         log.info("zetro 신호 종류 목록 조회 실패(무시): %s", e)
 
@@ -2874,6 +2884,8 @@ def zetro_poll_loop():
                     continue
 
                 sig_type = str(sig.get("type", ""))
+                _recent_types[f'{sig_type}|{sig.get("kind", "")}|{sig.get("tf", "")}'] = {
+                    "t": datetime.now(KST).strftime("%m/%d %H:%M"), "ex": sig.get("symbol")}
                 tf = str(sig.get("tf", ""))
                 side = str(sig.get("side", "")).lower()
                 symbol = sig.get("symbol", "")
