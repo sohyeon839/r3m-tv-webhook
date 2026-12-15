@@ -1336,8 +1336,12 @@ PAPER_ACCOUNTS = {
                 "sources": {"아트로포스"}, "exclude": set()},        # 실제로 켰을 때와 같은 조건
     "oracle": {"title": "오라클 표시 (지지 → 롱 · 저항 → 숏)", "start": "2026-12-15 08:35", "min_vol": 1_000_000,
                "sources": {"오라클 저항", "오라클 지지"}, "exclude": set()},
-    "confluence": {"title": "급락매수다이아 + 클러스터 겹침 (롱)", "start": "2026-12-15 08:35", "min_vol": 1_000_000,
-                   "sources": {"다이아+클러스터"}, "exclude": set()},
+    # 아트로포스 숏 추적 익절형 (외부 자료의 '4) 동시 15개' 방식 + 손절 12%)
+    "atr_trail": {"title": "아트로포스 숏 · 추적 익절 (동시 15개)", "start": "2026-12-15 15:55", "min_vol": 1_000_000,
+                  "sources": {"아트로포스"}, "exclude": set(),
+                  "mode": "trail", "side_only": "S", "balance": 5000.0, "fee": 0.00055,
+                  "sl": 0.12, "trail_start": 0.05, "trail_dist": 0.05, "max_hours": 48, "max_open": 15,
+                  "margin": 100.0, "lev": 5},
 }
 
 
@@ -1349,7 +1353,7 @@ def _paper(key: str = "atropos") -> dict:
     pp = allp.setdefault(key, {})
     if pp.get("start") != cfg["start"]:
         pp.clear()
-        pp.update({"start": cfg["start"], "bal": PAPER_BALANCE, "open": {}, "trades": []})
+        pp.update({"start": cfg["start"], "bal": cfg.get("balance", PAPER_BALANCE), "open": {}, "trades": []})
     return pp
 
 
@@ -1375,11 +1379,29 @@ def paper_open(inst_id: str, side: str, source: str, tp_px_pct: Optional[float],
     with _state_lock:
         for k in keys:
             pp = _paper(k)
+            cfg = PAPER_ACCOUNTS[k]
+            if cfg.get("side_only") and side != cfg["side_only"]:
+                continue
             if inst_id in pp["open"]:
+                continue
+            if cfg.get("max_open") and len(pp["open"]) >= cfg["max_open"]:
                 continue
             used = sum(o["margin"] for o in pp["open"].values())
             if pp["bal"] - used < margin:
                 log.info("모의(%s) 잔고 부족으로 %s 건너뜀", k, inst_id)
+                continue
+            fee = cfg.get("fee", PAPER_FEE)
+            if cfg.get("mode") == "trail":
+                margin_k, lev_k = cfg.get("margin", margin), cfg.get("lev", leverage)
+                notional_k = margin_k * lev_k
+                if pp["bal"] - used < margin_k:
+                    continue
+                pp["open"][inst_id] = {
+                    "side": side, "src": source, "entry": px, "qty_usd": notional_k, "rem": 1.0, "margin": margin_k,
+                    "lev": lev_k, "vol": round(vol), "t": int(time.time() * 1000), "realized": -notional_k * fee,
+                    "tp": None, "sl": px * (1 - sgn * cfg["sl"]), "best": px, "trail": False,
+                    "be": False, "partial": True, "step": False, "mode": "trail", "fee": fee,
+                }
                 continue
             pp["open"][inst_id] = {
                 "side": side, "src": source, "entry": px, "qty_usd": notional, "rem": 1.0, "margin": margin,
@@ -1394,10 +1416,13 @@ def paper_open(inst_id: str, side: str, source: str, tp_px_pct: Optional[float],
 def _paper_close(pp: dict, inst_id: str, o: dict, px: float, why: str) -> None:
     sgn = 1 if o["side"] == "L" else -1
     part = o["qty_usd"] * o["rem"]
-    o["realized"] += part * sgn * (px - o["entry"]) / o["entry"] - part * PAPER_FEE
+    o["realized"] += part * sgn * (px - o["entry"]) / o["entry"] - part * o.get("fee", PAPER_FEE)
     pnl = o["realized"]
     move = sgn * (px - o["entry"]) / o["entry"]
-    kind = "loss" if pnl < 0 else ("be" if (o["partial"] and move < 0.009) or pnl < 1.0 else "win")
+    if o.get("mode") == "trail":
+        kind = "loss" if pnl < 0 else ("be" if pnl < 1.0 else "win")
+    else:
+        kind = "loss" if pnl < 0 else ("be" if (o["partial"] and move < 0.009) or pnl < 1.0 else "win")
     pp["bal"] = pp["bal"] + pnl
     pp["trades"].append({"t": int(time.time() * 1000), "inst": inst_id, "src": o["src"], "side": o["side"],
                          "pnl": round(pnl, 4), "kind": kind, "why": why, "vol": o["vol"],
@@ -1408,7 +1433,32 @@ def _paper_close(pp: dict, inst_id: str, o: dict, px: float, why: str) -> None:
     log.info("🧪 모의 종료: %s %+.2f (%s)", inst_id, pnl, why)
 
 
-def _paper_step(pp: dict, inst_id: str, o: dict, px: float) -> None:
+def _paper_step_trail(pp: dict, inst_id: str, o: dict, px: float, cfg: dict) -> None:
+    sgn = 1 if o["side"] == "L" else -1
+    e = o["entry"]
+    o["last"] = px
+    if sgn * (px - o["sl"]) <= 0:
+        _paper_close(pp, inst_id, o, o["sl"], "손절")
+        return
+    if sgn * (px - o["best"]) > 0:
+        o["best"] = px                                   # 가장 유리한 가격 갱신
+    if not o["trail"] and sgn * (o["best"] - e) / e >= cfg["trail_start"]:
+        o["trail"] = True                                # +5%부터 추적 시작
+    if o["trail"]:
+        stop = o["best"] - sgn * cfg["trail_dist"] * e   # 최고점에서 진입가의 5%만큼 되돌리면 청산
+        o["tp"] = stop
+        if sgn * (px - stop) <= 0:
+            _paper_close(pp, inst_id, o, stop, "추적 청산")
+            return
+    if time.time() * 1000 - o["t"] >= cfg["max_hours"] * 3_600_000:
+        _paper_close(pp, inst_id, o, px, f"{cfg['max_hours']}시간 정리")
+
+
+def _paper_step(pp: dict, inst_id: str, o: dict, px: float, key: str = "") -> None:
+    cfg = PAPER_ACCOUNTS.get(key, {})
+    if o.get("mode") == "trail":
+        _paper_step_trail(pp, inst_id, o, px, cfg)
+        return
     sgn = 1 if o["side"] == "L" else -1
     gain = sgn * (px - o["entry"]) / o["entry"]
     o["last"] = px
@@ -1455,7 +1505,7 @@ def paper_loop():
                     pp = _paper(k)
                     for inst_id, o in list(pp["open"].items()):
                         if inst_id in prices:
-                            _paper_step(pp, inst_id, o, prices[inst_id])
+                            _paper_step(pp, inst_id, o, prices[inst_id], k)
                 save_state(_state)
         except Exception as ex:  # noqa: BLE001
             log.warning("모의 매매 루프 오류: %s", ex)
@@ -1487,15 +1537,20 @@ def render_paper_card() -> str:
         c = "pos" if p["pnl"] > 0 else ("neg" if p["pnl"] < 0 else "zero")
         ct = "pos" if p["today"] > 0 else ("neg" if p["today"] < 0 else "zero")
         off = bool((cfg["sources"] or set()) & REAL_DISABLED_SOURCES)
-        desc = ("실제 진입은 꺼두고, 켰을 때와 같은 조건(100만 달러 이상)으로 가상 진입 — 성적이 좋으면 다시 켜요"
-                if off else
-                "실제 매매와 같은 신호를 가상 잔고로도 같이 따라가요 (실제가 증거금 부족 등으로 건너뛴 신호까지 포함)")
+        if cfg.get("mode") == "trail":
+            desc = (f"아트로포스 숏만 · 증거금 {cfg['margin']:.0f}×{cfg['lev']}배 · 손절 +{cfg['sl'] * 100:.0f}% · "
+                    f"+{cfg['trail_start'] * 100:.0f}%부터 추적(되돌림 {cfg['trail_dist'] * 100:.0f}%) · "
+                    f"{cfg['max_hours']}시간 정리 · 동시 {cfg['max_open']}개 · 고정 익절 없음")
+        elif off:
+            desc = "실제 진입은 꺼두고, 켰을 때와 같은 조건(100만 달러 이상)으로 가상 진입 — 성적이 좋으면 다시 켜요"
+        else:
+            desc = "실제 매매와 같은 신호를 가상 잔고로도 같이 따라가요 (실제가 증거금 부족 등으로 건너뛴 신호까지 포함)"
         out += (f'<div class="card"><div class="tiny" style="color:var(--muted);font-weight:700">'
-                f'🧪 모의 · {html.escape(cfg["title"])} (시작 {cfg["start"][5:10].replace("-", "/")} · {PAPER_BALANCE:,.0f})</div>'
+                f'🧪 모의 · {html.escape(cfg["title"])} (시작 {cfg["start"][5:10].replace("-", "/")} · {cfg.get("balance", PAPER_BALANCE):,.0f})</div>'
                 f'<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:4px">'
                 f'<div style="font-size:24px;font-weight:800">{p["bal"]:,.2f}</div>'
                 f'<div style="text-align:right"><div class="{c}" style="font-weight:800">{p["pnl"]:+.2f}'
-                f' ({p["pnl"] / PAPER_BALANCE * 100:+.1f}%)</div>'
+                f' ({p["pnl"] / cfg.get("balance", PAPER_BALANCE) * 100:+.1f}%)</div>'
                 f'<div class="tiny">오늘 <b class="{ct}">{p["today"]:+.2f}</b></div></div></div>'
                 f'<div class="tiny" style="margin-top:6px">거래 {p["n"]}번 · ✅ {p["win"]} / ➖ {p["be"]} / 🛑 {p["loss"]}'
                 f' · 승률 {p["rate"]:.0f}% · 열린 모의 포지션 {p["open"]}개</div>'
@@ -1526,7 +1581,10 @@ def render_paper_positions(key: str) -> str:
             last = o.get("last") or o["entry"]
             mv = sgn * (last - o["entry"]) / o["entry"]
             upl = o.get("realized", 0) + o["qty_usd"] * o.get("rem", 1) * mv
-            st = "단계손절" if o.get("step") else ("절반익절·본절" if o.get("partial") else ("본절" if o.get("be") else "진행"))
+            if o.get("mode") == "trail":
+                st = "추적 중" if o.get("trail") else "대기 (+5% 전)"
+            else:
+                st = "단계손절" if o.get("step") else ("절반익절·본절" if o.get("partial") else ("본절" if o.get("be") else "진행"))
             side = '<b class="pos">롱</b>' if o["side"] == "L" else '<b class="neg">숏</b>'
             tm = datetime.fromtimestamp(o.get("t", 0) / 1000, KST).strftime("%m/%d %H:%M")
             rows += (f'<tr><td {td.replace("right", "left")}><b>{html.escape(inst.replace("-USDT-SWAP", ""))}</b></td>'
@@ -2796,7 +2854,7 @@ def zetro_log_types() -> None:
 
 # 🔎 겹침 신호 찾기: 같은 코인에 급락매수다이아(diamond blue)와 클러스터(cluster_touch)가 30분 안에 같이 뜨면
 #   텔레그램 알림 + 모의 계좌(롱, 100×5배, 익절 3% / 손절 2.5%)로 따라가서 승률 확인. 실제 진입은 안 함
-CONFLUENCE_ENABLED = True
+CONFLUENCE_ENABLED = False   # 꺼짐 (12/15 삭제)
 CONFLUENCE_WINDOW_SEC = 1800
 CONFLUENCE_TFS = {"5m", "15m"}
 CONFLUENCE_TP_PX, CONFLUENCE_SL_PX = 0.03, 0.025
