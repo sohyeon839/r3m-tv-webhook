@@ -212,7 +212,7 @@ SCREENER_RULES = {
         "tf": "5m",
         "symbols": None,            # 전 종목
         "max_age_sec": 60,          # 뜬 지 1분 이내만
-        "margin": 150,              # 아트로포스 증거금 150 (실제 5배 → 포지션 750, 가격 기준 익절·손절 거리는 그대로)
+        "margin": 120,              # 아트로포스 증거금 120 (실제 5배 → 포지션 600, 가격 기준 익절·손절 거리는 그대로)
         "leverage": 3,
         "tp_pct": 0.06,             # 증거금 대비 +6% 익절 (3배 → 가격 +2.0%) — 스크리너 최대수익 분석 반영
         "sl_pct": 0.05,             # 증거금 대비 -5% 손절 (3배 → 가격 -1.67%)
@@ -258,7 +258,7 @@ HOOK_RULES = {
         "sl_pct": 0.05,     # 증거금 대비 -5% 손절 (3배 → 가격 -1.67%)
     },
     "atropos": {            # 아트로포스 (API 키가 멈췄을 때 zetro 알림으로 대신 받기)
-        "margin": 150,
+        "margin": 120,
         "tp_pct": 0.06,     # 가격 +2.0% (3배 기준)
         "symbols": None,
         "intervals": {"5"},
@@ -2421,7 +2421,7 @@ def auto_margin() -> Optional[float]:
 #  ① BTC 추세: 1시간봉 EMA20·EMA50. 가격 < EMA50 이고 EMA20 < EMA50 → 하락 → 롱 막음 / 반대면 상승 → 숏 막음
 #  ② 연속 손절: 최근 3시간 안에 같은 방향이 3번 연속 손절 → 그 방향 3시간 막음
 DIR_FILTER_SOURCES = {"아트로포스"}
-TREND_FILTER_ENABLED = True    # 켜짐: BTC 1시간 방향대로만 아트로포스 진입 (12/15)
+TREND_FILTER_ENABLED = False   # 꺼짐 (12/15 21시: 신호 뜨면 롱·숏 다 진입)
 TREND_INST = "BTC-USDT-SWAP"
 TREND_BAR = "1H"
 TREND_FAST, TREND_SLOW = 20, 50
