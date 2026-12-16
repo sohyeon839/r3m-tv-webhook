@@ -117,7 +117,7 @@ SOURCE_FIXED: dict = {
 BTC_CLUSTER_SOURCE = "BTC 클러스터"
 
 MAX_STACK_POSITIONS = 1   # 같은 종목에 이미 포지션이 있으면 추가 진입 안 함
-MAX_BOT_POSITIONS = 0     # 0 = 개수 제한 없음 (대신 아래 여유 증거금 30% 유지)
+MAX_BOT_POSITIONS = 4     # 봇 포지션 동시 최대 4개 (롱·숏 합쳐서, 수동·BTC 클러스터 제외)
 MIN_FREE_MARGIN_PCT = 0      # 꺼짐: 여유 증거금 안 남기고 신호 오면 다 진입 (켜려면 0.30)
 MAX_SAME_SIDE = 0         # 0 = 같은 방향 개수 제한 없음
 SYMBOL_MAX_STACK_OVERRIDE = {}
