@@ -2421,7 +2421,7 @@ def auto_margin() -> Optional[float]:
 #  ① BTC 추세: 1시간봉 EMA20·EMA50. 가격 < EMA50 이고 EMA20 < EMA50 → 하락 → 롱 막음 / 반대면 상승 → 숏 막음
 #  ② 연속 손절: 최근 3시간 안에 같은 방향이 3번 연속 손절 → 그 방향 3시간 막음
 DIR_FILTER_SOURCES = {"아트로포스"}
-TREND_FILTER_ENABLED = True    # 켜짐: BTC 1시간 방향대로만 아트로포스 진입 (12/17)
+TREND_FILTER_ENABLED = False   # 꺼짐 (12/18: 롱·숏 상관없이 다 진입)
 TREND_INST = "BTC-USDT-SWAP"
 TREND_BAR = "1H"
 TREND_FAST, TREND_SLOW = 20, 50
