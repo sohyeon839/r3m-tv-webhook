@@ -434,6 +434,7 @@ def notify(title: str, message: str) -> None:
 # ----------------------------------------------------------------------------
 
 _state: Optional[dict] = None
+_toobit = None   # 투빗 미러 (TOOBIT_API_KEY 있을 때만)
 _state_lock = threading.RLock()   # 같은 스레드가 다시 잡아도 멈추지 않게 (재진입 가능)
 
 
@@ -2625,6 +2626,25 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
                     f"BTC 급변동 필터 ({why})\n⏰ {_kst_hm(_btc_guard.get(side, 0.0))}쯤 다시 시작 예정")
         return
 
+    # 🟣 투빗 미러: 같은 신호·같은 크기·같은 가격 거리로 투빗에도 진입 (OKX 결과와 따로)
+    if _toobit is not None:
+        try:
+            _fx = SOURCE_FIXED.get(source)
+            if _fx:
+                _lev, _mg = int(_fx["leverage"]), float(_fx["margin"])
+                _slp, _tpp = _fx["sl_px"], _fx.get("tp_px")
+            else:
+                _lev = int((LONG_LEVERAGE if side == "L" else SHORT_LEVERAGE) or leverage)
+                _mg = float(margin or MARGIN_USDT)
+                if side == "L" and source in LONG_MARGIN_OVERRIDE:
+                    _mg = float(LONG_MARGIN_OVERRIDE[source])
+                _slp = sl_pct / leverage
+                _tpp = (tp_pct / leverage) if tp_pct else None
+            threading.Thread(target=_toobit.enter, args=(inst_id, side, source, _mg, _lev, _tpp, _slp, bool(_fx)),
+                             daemon=True).start()
+        except Exception as _e:  # noqa: BLE001
+            log.warning("투빗 진입 준비 오류: %s", _e)
+
     # OKX에 이미 이 종목 포지션이 있으면(직접 들어간 수동 포지션 등) 봇은 들어가지 않음
     # → 같은 종목은 OKX에서 하나로 합쳐져서, 봇 손절·익절이 수동 물량까지 정리해버리기 때문
     try:
@@ -3366,6 +3386,11 @@ def heartbeat_loop():
             if dfs:
                 stopped += f"\n🧭 방향 필터: {dfs}"
             stopped += "\n" + feed_status()
+            if _toobit is not None:
+                try:
+                    stopped += "\n" + _toobit.summary_line()
+                except Exception:  # noqa: BLE001
+                    pass
             if loss_limit is not None:
                 room = loss_now + loss_limit
                 stopped = (f"\n🧯 오늘 멈춤 기준: 손익 -{loss_limit:.2f} USDT 되면 중지"
@@ -3711,6 +3736,18 @@ def main():
     log.info("zetro OKX 봇 시작 | 증거금=%sUSDT 기본레버리지=%sx TP=+%.0f%% SL=-%.0f%%",
              MARGIN_USDT, LEVERAGE, TAKE_PROFIT_PCT * 100, STOP_LOSS_PCT * 100)
 
+    global _toobit
+    tk, ts = os.environ.get("TOOBIT_API_KEY", ""), os.environ.get("TOOBIT_API_SECRET", "")
+    if tk and ts:
+        try:
+            import toobit_mirror
+            if toobit_mirror.ENABLED:
+                _toobit = toobit_mirror.ToobitMirror(tk, ts, _state, _state_lock, lambda: save_state(_state), notify)
+                _toobit.start()
+                log.info("투빗 미러 켜짐")
+        except Exception as e:  # noqa: BLE001
+            log.warning("투빗 미러 시작 실패: %s", e)
+            notify("⚠️ 투빗 시작 실패", f"사유: {str(e)[:200]}")
     threading.Thread(target=heartbeat_loop, daemon=True).start()
     threading.Thread(target=sl_watch_loop, daemon=True).start()
     threading.Thread(target=manage_positions_loop, daemon=True).start()
