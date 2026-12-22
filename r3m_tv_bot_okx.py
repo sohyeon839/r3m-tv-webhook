@@ -2303,7 +2303,7 @@ _btc_guard = {"S": 0.0, "L": 0.0, "why_S": "", "why_L": ""}   # 방향별 '이 �
 
 
 # 이 시각(한국시간)까지 신규 진입 멈춤 (빈 문자열이면 사용 안 함). 열린 포지션은 그대로 관리.
-PAUSE_UNTIL_KST = ""   # 비어 있으면 멈춤 없음
+PAUSE_UNTIL_KST = "2026-12-23 12:00"
 
 
 def paused_until() -> Optional[str]:
