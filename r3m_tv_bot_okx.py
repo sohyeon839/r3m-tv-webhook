@@ -734,7 +734,8 @@ def trades_csv() -> bytes:
     kind_ko = {"win": "익절", "be": "본절", "loss": "손절"}
     side_ko = {"S": "숏", "L": "롱"}
     with _state_lock:
-        rows = list(_state.get("trade_log", []))
+        tb = REPORT_EXCHANGE == "toobit" and _toobit is not None
+        rows = list(((_state.get("toobit") or {}) if tb else _state).get("trade_log", []))
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow([c[0] for c in cols])
@@ -1708,12 +1709,18 @@ def public_status() -> dict:
 
 
 def render_report_html() -> bytes:
+    # 기록지 기준 거래소: 투빗이 연결돼 있으면 투빗 기록, 아니면 OKX 기록
+    tb = REPORT_EXCHANGE == "toobit" and _toobit is not None
     with _state_lock:
-        journal = {k: v for k, v in json.loads(json.dumps(_state.get("journal", {}))).items()
-                   if k >= JOURNAL_START}
-        _js_ms = int(datetime.strptime(JOURNAL_START, "%Y-%m-%d").replace(tzinfo=KST).timestamp() * 1000)
-        trades = [t for t in _state.get("trade_log", []) if t.get("t", 0) >= _js_ms and not t.get("wiped")][-40:]
-        acct = dict(_state.get("last_account") or {})
+        src = (_state.get("toobit") or {}) if tb else _state
+        J_START = (src.get("journal_start") or datetime.now(KST).strftime("%Y-%m-%d")) if tb else JOURNAL_START
+        S_BAL = float(src.get("start_balance") or 0) if tb else STARTING_BALANCE
+        EX = "투빗" if tb else "OKX"
+        journal = {k: v for k, v in json.loads(json.dumps(src.get("journal", {}))).items()
+                   if k >= J_START}
+        _js_ms = int(datetime.strptime(J_START, "%Y-%m-%d").replace(tzinfo=KST).timestamp() * 1000)
+        trades = [t for t in src.get("trade_log", []) if t.get("t", 0) >= _js_ms and not t.get("wiped")][-40:]
+        acct = dict(src.get("last_account") or {})
     esc = html.escape
     days = sorted(journal.items(), reverse=True)
     now = datetime.now(KST)
@@ -1727,19 +1734,22 @@ def render_report_html() -> bytes:
         return f"{v:+,.{d}f}"
 
     # ---------- 자동매매만 (수동 거래·입출금 제외)
-    starts = bot_start_balances(journal)
-    bot_real = sum(v.get("pnl", 0.0) for d, v in journal.items() if d >= JOURNAL_START)
+    starts, _run = {}, S_BAL
+    for _d in sorted(journal):
+        starts[_d] = _run
+        _run += journal[_d].get("pnl", 0.0)
+    bot_real = sum(v.get("pnl", 0.0) for d, v in journal.items() if d >= J_START)
     bot_upl = acct.get("bot_upl", 0.0) if acct else 0.0
-    bot_eq = STARTING_BALANCE + bot_real + bot_upl
+    bot_eq = S_BAL + bot_real + bot_upl
     gain = bot_real + bot_upl
-    rate = gain / STARTING_BALANCE * 100 if STARTING_BALANCE else 0
+    rate = gain / S_BAL * 100 if S_BAL else 0
     upd = datetime.fromtimestamp(acct["t"] / 1000, KST).strftime("%H:%M") if acct else "-"
     acct_line = ""
     real_card = ""
     if acct:
         real_card = f'''
 <section class="card realbal">
-  <div class="row"><div class="lab">🏦 OKX 실제 잔고 <span class="muted">· 수동 거래·입출금 포함</span></div></div>
+  <div class="row"><div class="lab">🏦 {EX} 실제 잔고 <span class="muted">· 수동 거래·입출금 포함</span></div></div>
   <div class="row end"><div class="big3">{acct["eq"]:,.2f}<small class="muted"> USDT</small></div>
     <div class="r tiny">현금 {acct["eq"] - acct["upl"]:,.2f}<br>미실현 <b class="{cls(acct["upl"])}">{fmt(acct["upl"])}</b></div></div>
 </section>'''
@@ -1750,7 +1760,7 @@ def render_report_html() -> bytes:
   <div class="big">{bot_eq:,.2f}<small> USDT</small></div>
   <div class="sub">자동매매 미실현 <b class="{cls(bot_upl)}">{fmt(bot_upl)}</b> · 실현 <b class="{cls(bot_real)}">{fmt(bot_real)}</b></div>
   <div class="startrow">
-    <div><div class="lab">🚩 시작 ({esc(JOURNAL_START[5:].replace("-", "/"))})</div><div class="mid">{STARTING_BALANCE:,.0f}</div></div>
+    <div><div class="lab">🚩 시작 ({esc(J_START[5:].replace("-", "/"))})</div><div class="mid">{S_BAL:,.0f}</div></div>
     <div class="r"><div class="lab">시작 대비 순수익</div>
       <div class="mid {cls(gain)}">{fmt(gain)}</div>
       <div class="pill {cls(rate)}">{fmt(rate)}%</div></div>
@@ -1938,7 +1948,7 @@ h2{{font-size:15px;margin:20px 4px 10px;letter-spacing:-.2px}}
 .tp{{font-weight:800;text-align:right}} .empty{{color:var(--muted);text-align:center;padding:18px}}
 footer{{text-align:center;font-size:11px;color:var(--muted);margin-top:18px}}
 </style></head><body><div class="wrap">
-<header><h1>📒 매매 기록지</h1><a class="tiny" style="color:var(--acc);font-weight:700;text-decoration:none" href="{POSITIONS_PATH}">⚡ 실시간 포지션 →</a></header>
+<header><h1>📒 매매 기록지 <span class="tiny muted">· {EX}</span></h1><a class="tiny" style="color:var(--acc);font-weight:700;text-decoration:none" href="{POSITIONS_PATH}">⚡ 실시간 포지션 →</a></header>
 {hero}
 {today_html}
 <div class="tiles">{tiles}</div>

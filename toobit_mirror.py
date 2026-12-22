@@ -194,6 +194,29 @@ class ToobitMirror:
             st["daily"] = {"date": today, "pnl": 0.0, "win": 0, "loss": 0, "notified": False}
         return st
 
+    def _day(self, date: str) -> dict:
+        j = self._st().setdefault("journal", {})
+        return j.setdefault(date, {"win": 0, "be": 0, "loss": 0, "pnl": 0.0, "by_source": {},
+                                   "start_eq": None, "end_eq": None})
+
+    def snapshot(self) -> None:
+        """투빗 잔고를 기록지용으로 저장 (시작 잔고·0시 잔액·실제 잔고 카드)"""
+        b = self.c.balance()
+        today = datetime.now(KST).strftime("%Y-%m-%d")
+        with self.lock:
+            st = self._st()
+            if not st.get("start_balance"):
+                st["start_balance"] = round(b["balance"] - b["upl"], 2)
+                st["journal_start"] = today
+            day = self._day(today)
+            total = round(b["balance"], 2)
+            if day.get("start_total") is None:
+                day["start_total"] = total
+            day["end_total"] = total
+            st["last_account"] = {"eq": total, "upl": round(b["upl"], 2), "bot_upl": round(b["upl"], 2),
+                                  "t": int(time.time() * 1000)}
+            self.save()
+
     def summary_line(self) -> str:
         with self.lock:
             st = self._st()
@@ -206,6 +229,10 @@ class ToobitMirror:
         """정기 리포트 본문 (투빗 기준)"""
         b = self.c.balance()
         pos = self.c.positions()
+        try:
+            self.snapshot()
+        except Exception:  # noqa: BLE001
+            pass
         with self.lock:
             st = self._st()
             d, c = dict(st["daily"]), dict(st["cum"])
@@ -240,6 +267,7 @@ class ToobitMirror:
         try:
             b = self.c.balance()
             n = len(self.c.contracts())
+            self.snapshot()
             self.notify("🟣 투빗 연결 완료",
                         f"선물 잔고 {b['balance']:.2f} USDT (쓸 수 있는 돈 {b['available']:.2f})\n"
                         f"거래 가능한 USDT 선물 {n}개\n"
@@ -379,6 +407,18 @@ class ToobitMirror:
                     with self.lock:
                         st = self._st()
                         st["positions"].pop(sym, None)
+                        kind = "loss" if pnl < 0 else ("be" if pnl < 1.0 else "win")
+                        day = self._day(datetime.now(KST).strftime("%Y-%m-%d"))
+                        day[kind] += 1
+                        day["pnl"] += pnl
+                        src_ = day["by_source"].setdefault(p.get("src") or "기타", {"win": 0, "be": 0, "loss": 0, "pnl": 0.0})
+                        src_[kind] += 1
+                        src_["pnl"] += pnl
+                        tl = st.setdefault("trade_log", [])
+                        tl.append({"t": int(time.time() * 1000), "inst": sym.replace("-SWAP-USDT", "-USDT-SWAP"),
+                                   "src": p.get("src") or "기타", "side": p["side"], "pnl": round(pnl, 4), "kind": kind,
+                                   "entry": p.get("entry"), "margin": p.get("margin"), "lev": p.get("lev")})
+                        del tl[:-20000]
                         key = "win" if pnl >= 0 else "loss"
                         st["daily"][key] += 1
                         st["daily"]["pnl"] += pnl
