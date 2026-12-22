@@ -2303,7 +2303,7 @@ _btc_guard = {"S": 0.0, "L": 0.0, "why_S": "", "why_L": ""}   # 방향별 '이 �
 
 
 # 이 시각(한국시간)까지 신규 진입 멈춤 (빈 문자열이면 사용 안 함). 열린 포지션은 그대로 관리.
-PAUSE_UNTIL_KST = "2026-12-17 02:00"
+PAUSE_UNTIL_KST = "2099-01-01 00:00"   # 자동매매 꺼짐 (12/23 원웨이장). 다시 켜려면 "" 로
 
 
 def paused_until() -> Optional[str]:
@@ -2617,7 +2617,8 @@ def enter_position(symbol: str, side_raw: str, leverage: int = LEVERAGE,
         return
     if paused_until():
         log.info("%s %s 신호 스킵 — %s(한국시간)까지 진입 멈춤", source, inst_id, PAUSE_UNTIL_KST)
-        notify_skip(inst_id, source, side, f"{PAUSE_UNTIL_KST}까지 진입 멈춤 설정")
+        if not PAUSE_UNTIL_KST.startswith("2099"):   # 꺼둔 상태(2099)면 건너뜀 알림 안 보냄
+            notify_skip(inst_id, source, side, f"{PAUSE_UNTIL_KST}까지 진입 멈춤 설정")
         return
     why = btc_guard_blocked(side)
     if why:
