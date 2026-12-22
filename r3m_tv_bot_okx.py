@@ -3396,7 +3396,7 @@ def heartbeat_loop():
                 stopped = (f"\n🧯 오늘 멈춤 기준: 손익 -{loss_limit:.2f} USDT 되면 중지"
                            f"\n    (지금 {loss_now:+.2f} → 앞으로 {max(room, 0):.2f} 더 잃으면 멈춤)") + stopped
 
-            notify("📊 정기 리포트 (OKX)",
+            notify("👑 공주님 돈들어왔어요",
                    f"━━━━━━━━━━\n💰 USDT 잔고: {summary['usdt_balance']:.2f}\n"
                    f"{'📈' if upl >= 0 else '📉'} 미실현 손익: {upl:+.2f}\n━━━━━━━━━━\n"
                    f"🗓 오늘 성적 (한국시간 0시 기준)\n"
