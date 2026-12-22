@@ -217,6 +217,49 @@ class ToobitMirror:
                                   "t": int(time.time() * 1000)}
             self.save()
 
+    def positions_snapshot(self) -> dict:
+        """실시간 포지션 화면용 (OKX 화면과 같은 모양)"""
+        raw = self.c.positions()
+        try:
+            b = self.c.balance()
+        except Exception:  # noqa: BLE001
+            b = None
+        with self.lock:
+            tracked = {k: dict(v) for k, v in self._st()["positions"].items()}
+
+        def f(x):
+            try:
+                return float(x)
+            except (TypeError, ValueError):
+                return None
+        items = []
+        for p in raw:
+            sym = p.get("symbol", "")
+            side = "L" if p.get("side") == "LONG" else "S"
+            e = tracked.get(sym) or {}
+            is_bot = bool(e) and e.get("side") == side and not e.get("pending")
+            avg, mark = f(p.get("avgPrice")), f(p.get("markPrice")) or f(p.get("lastPrice"))
+            mv = None
+            if avg and mark:
+                mv = (mark - avg) / avg * 100 * (1 if side == "L" else -1)
+            pr = f(p.get("profitRate"))
+            items.append({
+                "inst": sym.replace("-SWAP-USDT", ""), "side": side, "sz": f(p.get("position")),
+                "avg": avg, "mark": mark, "upl": f(p.get("unrealizedPnL")) or 0.0,
+                "roe": (pr * 100 if pr is not None and abs(pr) < 50 else pr) or 0.0,
+                "lever": f(p.get("leverage")), "liq": f(p.get("flp")), "margin": f(p.get("margin")),
+                "notional": f(p.get("positionValue")), "bot": is_bot,
+                "src": (e.get("src") or "자동") if is_bot else "수동",
+                "tp": e.get("tp") if is_bot else None, "sl": e.get("sl") if is_bot else None,
+                "be": bool(e.get("be")) and not e.get("hands_off"), "partial": bool(e.get("partial")) and not e.get("hands_off"),
+                "step": False, "step_ok": False, "opened": e.get("t"), "move": mv,
+            })
+        items.sort(key=lambda x: -abs(x["upl"]))
+        return {"t": int(time.time() * 1000), "items": items,
+                "upl_total": round(sum(x["upl"] for x in items), 2),
+                "upl_bot": round(sum(x["upl"] for x in items if x["bot"]), 2),
+                "eq": b["balance"] if b else None}
+
     def summary_line(self) -> str:
         with self.lock:
             st = self._st()

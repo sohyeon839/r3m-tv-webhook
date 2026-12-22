@@ -1136,6 +1136,11 @@ def positions_snapshot() -> dict:
     with _pos_cache_lock:
         if _pos_cache["data"] is not None and now - _pos_cache["t"] < 2.0:
             return _pos_cache["data"]
+    if REPORT_EXCHANGE == "toobit" and _toobit is not None:
+        data = _toobit.positions_snapshot()
+        with _pos_cache_lock:
+            _pos_cache.update(t=now, data=data)
+        return data
     raw = _executor.get_open_positions()
     acct = None
     with _pos_cache_lock:
