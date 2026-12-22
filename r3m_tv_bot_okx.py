@@ -3332,6 +3332,7 @@ def handle_zetro_hook(text: str) -> None:
 # 정기 리포트 / 익절·손절 감시
 # ----------------------------------------------------------------------------
 
+REPORT_EXCHANGE = "toobit"   # 정기 리포트 기준 거래소: "toobit" 또는 "okx"
 HEARTBEAT_MINUTES = 60   # 정기 리포트 주기(분) — 1시간마다
 
 
@@ -3397,6 +3398,20 @@ def heartbeat_loop():
                 stopped = (f"\n🧯 오늘 멈춤 기준: 손익 -{loss_limit:.2f} USDT 되면 중지"
                            f"\n    (지금 {loss_now:+.2f} → 앞으로 {max(room, 0):.2f} 더 잃으면 멈춤)") + stopped
 
+            if REPORT_EXCHANGE == "toobit" and _toobit is not None:
+                st_lines = ""
+                if g:
+                    st_lines += f"\n⚡ BTC 급변동으로 멈춤: {g} (더 흔들리면 늦어짐)"
+                if dfs:
+                    st_lines += f"\n🧭 방향 필터: {dfs}"
+                if paused_until():
+                    st_lines += f"\n⏸ {PAUSE_UNTIL_KST}까지 진입 멈춤"
+                st_lines += "\n" + feed_status()
+                notify("👑 공주님 돈들어왔어요", _toobit.report_text(st_lines))
+                time.sleep(HEARTBEAT_MINUTES * 60)
+                continue
+            if REPORT_EXCHANGE == "toobit":
+                stopped = "\n⚠️ 투빗 연결 전이라 OKX 기준으로 보내요 (Railway에 투빗 키를 넣으면 투빗으로 바뀌어요)" + stopped
             notify("👑 공주님 돈들어왔어요",
                    f"━━━━━━━━━━\n💰 USDT 잔고: {summary['usdt_balance']:.2f}\n"
                    f"{'📈' if upl >= 0 else '📉'} 미실현 손익: {upl:+.2f}\n━━━━━━━━━━\n"

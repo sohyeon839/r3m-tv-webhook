@@ -202,6 +202,39 @@ class ToobitMirror:
         return (f"🟣 투빗: 오늘 {d['win']}승 {d['loss']}패 {d['pnl']:+.2f} · 누적 {c['win']}승 {c['loss']}패 "
                 f"{c['pnl']:+.2f} · 열린 포지션 {n}개")
 
+    def report_text(self, status_lines: str = "") -> str:
+        """정기 리포트 본문 (투빗 기준)"""
+        b = self.c.balance()
+        pos = self.c.positions()
+        with self.lock:
+            st = self._st()
+            d, c = dict(st["daily"]), dict(st["cum"])
+            tracked = set(st["positions"])
+        n = c["win"] + c["loss"]
+        rate = c["win"] / n * 100 if n else 0
+        room = DAILY_LOSS_USD + d["pnl"] if DAILY_LOSS_USD else None
+        lines = []
+        for p in pos:
+            sym = p.get("symbol", "")
+            side = "🟢 롱" if p.get("side") == "LONG" else "🔴 숏"
+            tag = "" if sym in tracked else " (수동)"
+            lines.append(f"{side} {sym.replace('-SWAP-USDT', '')}{tag}\n"
+                         f"   수량: {p.get('position')} | 손익: {float(p.get('unrealizedPnL') or 0):+.2f} USDT")
+        upl = b["upl"] or sum(float(p.get("unrealizedPnL") or 0) for p in pos)
+        stop_line = ""
+        if DAILY_LOSS_USD:
+            stop_line = (f"\n🧯 오늘 멈춤 기준: 손익 -{DAILY_LOSS_USD:.0f} USDT 되면 중지"
+                         f"\n    (지금 {d['pnl']:+.2f} → 앞으로 {max(room, 0):.2f} 더 잃으면 멈춤)")
+            if d["pnl"] <= -DAILY_LOSS_USD:
+                stop_line += "\n⛔ 오늘 손실 한도 도달 — 투빗 신규 진입 중지 중"
+        return (f"━━━━━━━━━━\n🟣 투빗\n💰 USDT 잔고: {b['balance']:.2f}\n"
+                f"{'📈' if upl >= 0 else '📉'} 미실현 손익: {upl:+.2f}\n━━━━━━━━━━\n"
+                f"🗓 오늘 성적 (한국시간 0시 기준)\n"
+                f"💵 당일 실현손익: {d['pnl']:+.2f} USDT{stop_line}{status_lines}\n━━━━━━━━━━\n"
+                f"📒 투빗 누적 성적\n🏆 {c['win']}승 {c['loss']}패 (승률 {rate:.0f}%)\n"
+                f"💵 누적 실현손익: {c['pnl']:+.2f} USDT\n━━━━━━━━━━\n\n"
+                f"📌 보유 포지션\n" + ("\n\n".join(lines) if lines else "보유 포지션 없음"))
+
     # ---------------------------------------------------------- 시작 확인
     def startup_check(self) -> None:
         try:
