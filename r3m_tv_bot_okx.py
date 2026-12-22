@@ -2303,7 +2303,7 @@ _btc_guard = {"S": 0.0, "L": 0.0, "why_S": "", "why_L": ""}   # 방향별 '이 �
 
 
 # 이 시각(한국시간)까지 신규 진입 멈춤 (빈 문자열이면 사용 안 함). 열린 포지션은 그대로 관리.
-PAUSE_UNTIL_KST = "2099-01-01 00:00"   # 자동매매 꺼짐 (12/23 원웨이장). 다시 켜려면 "" 로
+PAUSE_UNTIL_KST = ""   # 비어 있으면 멈춤 없음
 
 
 def paused_until() -> Optional[str]:
@@ -2422,7 +2422,7 @@ def auto_margin() -> Optional[float]:
 #  ① BTC 추세: 1시간봉 EMA20·EMA50. 가격 < EMA50 이고 EMA20 < EMA50 → 하락 → 롱 막음 / 반대면 상승 → 숏 막음
 #  ② 연속 손절: 최근 3시간 안에 같은 방향이 3번 연속 손절 → 그 방향 3시간 막음
 DIR_FILTER_SOURCES = {"아트로포스"}
-TREND_FILTER_ENABLED = False   # 꺼짐 (12/18: 롱·숏 상관없이 다 진입)
+TREND_FILTER_ENABLED = True    # 켜짐: BTC 1시간 방향대로만 아트로포스 진입 (12/23)
 TREND_INST = "BTC-USDT-SWAP"
 TREND_BAR = "1H"
 TREND_FAST, TREND_SLOW = 20, 50
