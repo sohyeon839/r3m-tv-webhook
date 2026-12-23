@@ -133,6 +133,28 @@ class ToobitClient:
         rows = d if isinstance(d, list) else []
         return [r for r in rows if abs(float(r.get("position") or 0)) > 0]
 
+    def open_tpsl(self) -> dict:
+        """걸려 있는 익절·손절 주문 (수동으로 건 것 포함) → {(심볼, LONG/SHORT): {"tp": 가격, "sl": 가격}}. 15초 캐시"""
+        now = time.time()
+        if getattr(self, "_tpsl_cache", None) and now - self._tpsl_cache[0] < 15:
+            return self._tpsl_cache[1]
+        d = self._req("GET", "/api/v2/futures/open-algo-orders", {"stopCategory": "STOP_PROFIT_LOSS", "limit": 500})
+        rows = d if isinstance(d, list) else ((d or {}).get("list") or (d or {}).get("rows") or [])
+        out: dict = {}
+        for r in rows:
+            ps = r.get("positionSide") or ("LONG" if str(r.get("side", "")).startswith("SELL") else "SHORT")
+            key = (r.get("symbol"), ps)
+            try:
+                px = float(r.get("stopPrice") or 0)
+            except (TypeError, ValueError):
+                continue
+            if not px:
+                continue
+            kind = "tp" if r.get("stopOrderType") == "TAKE_PROFIT" else "sl"
+            out.setdefault(key, {})[kind] = px
+        self._tpsl_cache = (now, out)
+        return out
+
     def history_positions(self, symbol: str, limit: int = 5) -> list:
         d = self._req("GET", "/api/v1/futures/historyPositions", {"symbol": symbol, "limit": limit})
         return d if isinstance(d, list) else []
@@ -226,6 +248,11 @@ class ToobitMirror:
             b = None
         with self.lock:
             tracked = {k: dict(v) for k, v in self._st()["positions"].items()}
+        try:
+            live_tpsl = self.c.open_tpsl()
+        except Exception as e:  # noqa: BLE001
+            log.info("투빗 익절·손절 주문 조회 실패: %s", e)
+            live_tpsl = {}
 
         def f(x):
             try:
@@ -250,7 +277,8 @@ class ToobitMirror:
                 "lever": f(p.get("leverage")), "liq": f(p.get("flp")), "margin": f(p.get("margin")),
                 "notional": f(p.get("positionValue")), "bot": is_bot,
                 "src": (e.get("src") or "자동") if is_bot else "수동",
-                "tp": e.get("tp") if is_bot else None, "sl": e.get("sl") if is_bot else None,
+                "tp": (live_tpsl.get((sym, p.get("side"))) or {}).get("tp") or (e.get("tp") if is_bot else None),
+                "sl": (live_tpsl.get((sym, p.get("side"))) or {}).get("sl") or (e.get("sl") if is_bot else None),
                 "be": bool(e.get("be")) and not e.get("hands_off"), "partial": bool(e.get("partial")) and not e.get("hands_off"),
                 "step": False, "step_ok": False, "opened": e.get("t"), "move": mv,
             })
