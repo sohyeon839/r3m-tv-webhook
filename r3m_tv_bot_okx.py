@@ -1710,6 +1710,9 @@ def public_status() -> dict:
         "최근1시간_아트로포스_신호": sum(1 for t in _feed["atr_sig"] if now - t < 3600),
         "최근1시간_봇조건통과": sum(1 for t in _feed["atr_scr"] if now - t < 3600),
         "열린_봇포지션_수": n_bot,
+        "투빗_키_있음": bool(os.environ.get("TOOBIT_API_KEY") and os.environ.get("TOOBIT_API_SECRET")),
+        "투빗_연결됨": _toobit is not None,
+        "리포트_기준": "투빗" if (REPORT_EXCHANGE == "toobit" and _toobit is not None) else "OKX",
         "zetro_신호종류_목록": _zetro_types.get("data"),
         "최근_받은_신호종류(type|kind|tf)": dict(sorted(_recent_types.items())[-60:]),
     }
