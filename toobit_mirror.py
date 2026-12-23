@@ -258,7 +258,8 @@ class ToobitMirror:
         return {"t": int(time.time() * 1000), "items": items,
                 "upl_total": round(sum(x["upl"] for x in items), 2),
                 "upl_bot": round(sum(x["upl"] for x in items if x["bot"]), 2),
-                "eq": b["balance"] if b else None}
+                "cash": b["balance"] if b else None,                       # 실현 잔고 (포지션 닫혀야 바뀜)
+                "eq": (b["balance"] + sum(x["upl"] for x in items)) if b else None}   # 평가 잔고 (미실현 포함)
 
     def summary_line(self) -> str:
         with self.lock:

@@ -1210,7 +1210,8 @@ def positions_snapshot() -> dict:
         "items": items,
         "upl_total": round(sum(x["upl"] for x in items), 2),
         "upl_bot": round(sum(x["upl"] for x in items if x["bot"]), 2),
-        "eq": acct["usdt_balance"] if acct else None,
+        "eq": acct["usdt_balance"] if acct else None,                                   # 평가 잔고 (미실현 포함)
+        "cash": (acct["usdt_balance"] - acct.get("unrealized_pnl", 0)) if acct else None,  # 실현 잔고
     }
     with _pos_cache_lock:
         _pos_cache.update(t=now, data=data)
@@ -1273,7 +1274,8 @@ function render(d){
   const E8=Array(11).fill(td(""));
   r.push(row(i++,[td("미실현 합계(USDT)","lbl c1"),td(sgn(d.upl_total),"n"+ng(d.upl_total)),...E8]));
   r.push(row(i++,[td("자동매매(USDT)","lbl c1"),td(sgn(d.upl_bot),"n"+ng(d.upl_bot)),...E8]));
-  r.push(row(i++,[td("잔고(USDT)","lbl c1"),td(d.eq==null?"":num(d.eq),"n"),...E8]));
+  r.push(row(i++,[td("평가잔고(미실현 포함)","lbl c1"),td(d.eq==null?"":num(d.eq),"n"),...E8]));
+  r.push(row(i++,[td("실현잔고(USDT)","lbl c1"),td(d.cash==null?"":num(d.cash),"n"),...E8]));
   r.push(row(i++,[td("건수","lbl c1"),td(String(d.items.length),"n"),...E8]));
   r.push(row(i++,Array(13).fill(td(""))));
   r.push(row(i++,["종목","미실현(USDT)","수익률(%)","가격변동(%)","익절진행(%)","구분","출처","진입가","현재가","익절가","손절가","증거금","상태"].map((h,k)=>td(h,(k?"":"c1 ")+"c"+(k===8?" hl-cur":k===10?" hl-sl":""))),"h"));
