@@ -396,16 +396,25 @@ class ToobitMirror:
                     "be": hands_off, "partial": hands_off, "step": hands_off, "hands_off": hands_off,
                 }
                 self.save()
-            self.notify("🟣 투빗 신규 진입",
-                        f"{label} {name} · {source}\n💵 {margin:.0f} × {leverage}배 = 포지션 {notional:.0f} USDT\n"
-                        f"💰 진입가 약 {px:g}\n🛑 손절 {sl:g}" + (f" / 🎯 익절 {tp:g}" if tp else " / 🎯 익절은 직접"))
+            with self.lock:
+                dd = self._st()["daily"]
+                dd["entries"] = dd.get("entries", 0) + 1
+                n_ent = dd["entries"]
+            self.notify("🚀 신규 진입 (투빗)",
+                        f"{label} 진입 완료 · {source}\n━━━━━━━━━━\n📊 종목: {sym}\n📦 수량: {qty}계약\n"
+                        f"💵 증거금: {margin:.0f} × {leverage}배 = 포지션 {notional:.0f} USDT\n"
+                        f"💰 진입가: {px:g}\n"
+                        f"🛑 손절가: {sl:g} ({sl_px_pct * 100:.2f}%, 약 -{notional * sl_px_pct:.0f} USDT)\n"
+                        + (f"🎯 익절가: {tp:g} ({tp_px_pct * 100:.2f}%, 약 +{notional * tp_px_pct:.0f} USDT)\n" if tp
+                           else "🎯 익절: 직접 하세요 (익절 주문 없음)\n")
+                        + f"━━━━━━━━━━\n📈 투빗 오늘 진입: {n_ent}회")
         except Exception as e:  # noqa: BLE001
             with self.lock:
                 p = self._st()["positions"].get(sym)
                 if p and p.get("pending"):
                     self._st()["positions"].pop(sym, None)
             log.warning("투빗 진입 실패 %s: %s", sym, e)
-            self.notify("⚠️ 투빗 진입 실패", f"{label} {name} · {source}\n❗ 사유: {str(e)[:200]}")
+            self.notify("⚠️ 진입 실패 (투빗)", f"📊 종목: {sym}\n{label} · {source}\n❗ 사유: {str(e)[:200]}")
 
     # ---------------------------------------------------------- 관리 (본절·절반 익절·단계 손절)
     def manage_loop(self) -> None:
@@ -433,13 +442,22 @@ class ToobitMirror:
                         half = int(math.floor(float(lp.get("available") or lp.get("position") or 0) * PARTIAL_RATIO))
                         if half >= 1:
                             self.c.market_close(sym, p["side"], half)
-                            self.notify("🟣 투빗 절반 익절", f"{sym.replace('-SWAP-USDT', '')} +{gain * 100:.2f}%에서 절반 정리")
+                            mult = (self.c.contracts().get(sym) or {}).get("mult", 1)
+                            est = gain * entry * half * mult
+                            self.notify("💰 분할 익절 (투빗)",
+                                        f"📊 종목: {sym} · {p.get('src', '')}\n"
+                                        f"가격 +{gain * 100:.2f}%에서 {int(PARTIAL_RATIO * 100)}% 청산 (약 {est:+.2f} USDT)\n"
+                                        f"나머지는 익절가까지 가져가요.")
                         upd["partial"] = True
                     if not p["be"] and gain >= BE_TRIGGER:
                         be = entry * (1 + sgn * BE_BUFFER)
                         self.c.set_stop(sym, p["side"], p.get("tp"), be)
                         upd["be"] = True
                         upd["sl"] = be
+                        self.notify("🛡 본절 손절 설정 (투빗)",
+                                    f"📊 종목: {sym} · {p.get('src', '')}\n"
+                                    f"가격이 +{gain * 100:.2f}% 가서 손절을 진입가로 올렸어요.\n"
+                                    f"이제 다시 내려와도 손실 없이 끝나요.")
                     tp_dist = abs(p["tp"] - entry) / entry if p.get("tp") else 1
                     if not p["step"] and tp_dist <= STEP_TRIGGER + 0.002:
                         upd["step"] = True
@@ -447,6 +465,10 @@ class ToobitMirror:
                         lock_px = entry * (1 + sgn * STEP_LOCK)
                         self.c.set_stop(sym, p["side"], p.get("tp"), lock_px)
                         upd.update({"step": True, "be": True, "sl": lock_px})
+                        self.notify("🔒 수익 확보 (투빗)",
+                                    f"📊 종목: {sym} · {p.get('src', '')}\n"
+                                    f"가격이 +{gain * 100:.2f}% 가서 손절을 +{STEP_LOCK * 100:.1f}% 자리로 올렸어요.\n"
+                                    f"이제 돌아와도 수익을 챙기고 끝나요.")
                     if upd:
                         with self.lock:
                             cur = self._st()["positions"].get(sym)
@@ -500,13 +522,24 @@ class ToobitMirror:
                         if hit:
                             st["daily"]["notified"] = True
                         d = dict(st["daily"])
+                        c = dict(st["cum"])
                         self.save()
-                    res = "✅ 익절" if pnl >= 1 else ("➖ 본절" if pnl >= 0 else "🛑 손절")
-                    self.notify("🟣 투빗 포지션 종료",
-                                f"{'🔴 숏' if p['side'] == 'S' else '🟢 롱'} {sym.replace('-SWAP-USDT', '')} · {p.get('src', '')}\n"
-                                f"{res} {pnl:+.2f} USDT\n📅 투빗 오늘 {d['win']}승 {d['loss']}패 {d['pnl']:+.2f}")
+                    if kind == "loss":
+                        title = "🛑 손절"
+                    elif kind == "be":
+                        title = "➖ 본절 종료 (분할 익절분 포함)" if p.get("partial") and pnl > 0 else "➖ 본절 종료"
+                    else:
+                        title = "✅ 익절"
+                    n = c["win"] + c["loss"]
+                    self.notify(f"{title} (투빗)",
+                                f"📊 종목: {sym} · {p.get('src', '')}\n💰 손익: {pnl:+.2f} USDT\n━━━━━━━━━━\n"
+                                f"🏆 오늘 {d['win']}승 {d['loss']}패\n"
+                                f"💵 당일 실현손익: {d['pnl']:+.2f} USDT\n━━━━━━━━━━\n"
+                                f"📒 투빗 누적 성적\n🏆 {c['win']}승 {c['loss']}패 (승률 {c['win'] / n * 100 if n else 0:.0f}%)\n"
+                                f"💵 누적 실현손익: {c['pnl']:+.2f} USDT\n"
+                                f"📊 거래당 평균: {c['pnl'] / n if n else 0:+.2f} USDT")
                     if hit:
-                        self.notify("⛔ 투빗 오늘 진입 중지",
+                        self.notify("⛔ 오늘 자동매매 중지 (투빗)",
                                     f"투빗 오늘 손실 {d['pnl']:+.2f}로 한도(-{DAILY_LOSS_USD:.0f})에 닿았어요. 0시에 다시 시작해요.")
             except Exception as e:  # noqa: BLE001
                 log.warning("투빗 종료 확인 오류: %s", e)
