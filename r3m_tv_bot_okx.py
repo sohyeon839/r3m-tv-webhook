@@ -134,7 +134,7 @@ STATS_EXCLUDE_SOURCES = {"클러스터", "오라클 저항", "오라클 지지"}
 MANAGE_ENABLED = True
 MANAGE_POLL_SECONDS = 3            # 3초마다 포지션 확인
 # 시간 손절: 이 시간(분) 안에 본절(+1.2%)까지도 못 가면 그 가격에 정리 (신호 이름: 분)
-TIME_STOP_MIN: dict = {"오라클 저항": 360, "오라클 지지": 360}   # 오라클 저항 6시간
+TIME_STOP_MIN: dict = {"오라클 저항": 360, "오라클 지지": 360, "알트 클러스터": 360}   # 오라클 저항 6시간
 
 # 1) 본절 손절: 가격이 +1.0% 유리하게 가면 손절을 진입가 근처로 올림
 BREAKEVEN_TRIGGER_PCT = 0.012     # 분할 익절과 같은 시점(+1.2%)에 본절로
@@ -338,6 +338,18 @@ ZETRO_SIGNAL_RULES = {
         "tfs": {"5m", "15m"},       # 5분봉·15분봉
         "max_age_sec": 180,
         "api_entry": True,
+    },
+    "알트 클러스터": {              # 모든 코인 클러스터 (BTC는 위 규칙, ETH는 수동 전용이라 제외)
+        "type": "cluster_touch",
+        "kinds": {"res", "sup"},    # 저항 닿음 → 숏 / 지지 닿음 → 롱
+        "symbols": None,
+        "tfs": {"5m", "15m"},
+        "max_age_sec": 180,
+        "api_entry": True,
+        "margin": 200,              # 200 × 5배 = 포지션 1,000
+        "leverage": 3,              # 아래 % 는 3배 기준 (실제 5배로 들어가도 가격 거리는 그대로)
+        "tp_pct": 0.09,             # 가격 3% 익절
+        "sl_pct": 0.075,            # 가격 2.5% 손절
     },
 }
 
@@ -2851,10 +2863,15 @@ def _zetro_signal_key(sig: dict) -> str:
 def _match_rule(sig: dict) -> Optional[str]:
     t = str(sig.get("type", "")).lower()
     k = str(sig.get("kind", "")).lower()
+    sym = _plain_symbol(sig.get("symbol", ""))
     for name, rule in ZETRO_SIGNAL_RULES.items():
         if t != rule["type"]:
             continue
         if rule["kinds"] and k not in rule["kinds"]:
+            continue
+        if rule.get("symbols") and sym not in rule["symbols"]:
+            continue   # 이 규칙 대상 종목이 아니면 다음 규칙 확인 (BTC 클러스터 → 알트 클러스터)
+        if name == "알트 클러스터" and sym in ("BTCUSDT",):
             continue
         return name
     return None
@@ -3045,7 +3062,7 @@ def zetro_poll_loop():
                 try:
                     enter_position(symbol, side, rule.get("leverage", LEVERAGE),
                                    rule.get("tp_pct", TAKE_PROFIT_PCT), rule.get("sl_pct", STOP_LOSS_PCT),
-                                   source=rule_name)
+                                   source=rule_name, margin=rule.get("margin"))
                 except Exception as e:  # noqa: BLE001
                     log.error("zetro 신호 진입 처리 실패: %s", e)
 
